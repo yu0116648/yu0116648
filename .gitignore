@@ -1,0 +1,32 @@
+# Build directories and artifacts
+build/
+build-ci/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+*.obj
+*.o
+*.a
+*.lib
+*.exe
+*.dll
+*.pdb
+*.ninja_deps
+*.ninja_log
+
+# Runtime output and deployment artifacts
+output/
+deploy/
+*.qm
+
+# Local machine configuration (never commit)
+CMakeUserPresets.json
+
+# Test result dumps
+qtest_result.txt
+qtest_live.txt
+
+# Editor directories
+.vscode/
+.idea/
