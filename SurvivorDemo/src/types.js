@@ -1,0 +1,120 @@
+/* 纯规则：卡牌品质与幸运抽卡、元素反应、融合、属性展示 */
+window.SR = window.SR || {};
+(function (SR) {
+    'use strict';
+
+    const C = SR.CONFIG;
+
+    SR.ROOM_TYPES = {
+        combat: { name: '战斗房', icon: '⚔', color: '#6fb8ff', zone: null },
+        quest: { name: '任务房', icon: '📜', color: '#ffbe4f', zone: 'quest' },
+        elite: { name: '精英房', icon: '★', color: '#b57cff', zone: 'elite' },
+        boss: { name: 'Boss 房', icon: '♛', color: '#ff5d73', zone: 'boss' },
+    };
+
+    SR.ELEMENTS = {};
+    for (const key of Object.keys(C.elements.descriptions)) {
+        SR.ELEMENTS[key] = Object.assign({ icon: C.elements.icons[key], color: C.elements.colors[key] },
+            C.elements.descriptions[key]);
+    }
+
+    SR.REACTIONS = {
+        overload: { name: '过载', pair: '火 + 雷', desc: '范围爆炸，对护盾额外伤害' },
+        shock_spread: { name: '感电扩散', pair: '冰 + 雷', desc: '连锁 +1，削弱减伤 Boss' },
+        corrosive_burn: { name: '腐蚀燃烧', pair: '酸 + 火', desc: '持续伤害提升，破盾效率提升' },
+        brittle: { name: '脆化', pair: '酸 + 冰', desc: '减速 + 易伤 20%' },
+        conflict: { name: '冲突', pair: '火 + 冰', desc: '互相清除，本次伤害 -30%' },
+    };
+
+    SR.resolveReaction = function (a, b) {
+        if (!a || !b || a === b) return null;
+        const key = [a, b].sort().join('+');
+        switch (key) {
+        case 'fire+lightning': return 'overload';
+        case 'ice+lightning': return 'shock_spread';
+        case 'acid+fire': return 'corrosive_burn';
+        case 'acid+ice': return 'brittle';
+        case 'fire+ice': return 'conflict';
+        default: return null; // 酸 + 雷不反应
+        }
+    };
+
+    /* 按增幅 10%~50% 划分白 / 蓝 / 紫 / 红 */
+    SR.cardTierFor = function (increase) {
+        for (const tier of C.cards.tiers) {
+            if (increase >= tier.min && increase < tier.max) return tier;
+        }
+        return C.cards.tiers[C.cards.tiers.length - 1];
+    };
+
+    /* 幸运提高高品质（高增幅）卡牌概率：返回值 0.10~0.50 */
+    SR.rollCardIncrease = function (rng, luck) {
+        const bias = Math.min(C.cards.luckBiasCap, Math.max(0, luck) * C.cards.luckBiasPerPoint);
+        const raw = rng.next();
+        const shaped = Math.pow(raw, 1 - bias);
+        const inc = C.cards.minIncrease + shaped * (C.cards.maxIncrease - C.cards.minIncrease);
+        return Math.round(Math.min(C.cards.maxIncrease, Math.max(C.cards.minIncrease, inc)) * 100) / 100;
+    };
+
+    /* 抽取三张属性卡：每张对应不同基础属性，只提升基础属性 */
+    SR.drawStatCards = function (rng, stats, luck, count) {
+        const keys = rng.shuffle(C.cards.statKeys.filter(function (k) {
+            return !(k === 'lifesteal' && stats.lifesteal >= C.stats.lifestealCap);
+        }));
+        const cards = [];
+        const n = Math.min(count || C.cards.choicesPerLevel, keys.length);
+        for (let i = 0; i < n; ++i) {
+            const key = keys[i];
+            const meta = C.statMeta[key];
+            const inc = SR.rollCardIncrease(rng, luck);
+            const before = stats[key];
+            const delta = Math.max(meta.cardBase, before) * inc;
+            let after = before + delta;
+            if (key === 'critRate') after = Math.min(C.stats.critRateCap, after);
+            if (key === 'cdr') after = Math.min(C.stats.cdrCap, after);
+            if (key === 'lifesteal') after = Math.min(C.stats.lifestealCap, after);
+            cards.push({
+                id: 'card_' + key,
+                statKey: key,
+                statName: meta.name,
+                desc: meta.desc,
+                inc: inc,
+                tier: SR.cardTierFor(inc),
+                before: before,
+                after: after,
+                delta: after - before,
+            });
+        }
+        return cards;
+    };
+
+    SR.formatStat = function (key, value) {
+        const meta = C.statMeta[key];
+        if (!meta) return String(value);
+        if (meta.format === 'percent') return Math.round(value * 1000) / 10 + '%';
+        if (meta.format === 'mult') return '×' + value.toFixed(2);
+        return String(Math.round(value));
+    };
+
+    SR.formatStatDelta = function (key, delta) {
+        const meta = C.statMeta[key];
+        if (!meta) return '+' + delta;
+        if (meta.format === 'percent') return '+' + (Math.round(delta * 1000) / 10) + '%';
+        if (meta.format === 'mult') return '+×' + delta.toFixed(2);
+        return '+' + Math.round(delta);
+    };
+
+    /* 常规伤害与暴击伤害（由基础伤害、技能伤害、暴击伤害倍率共同决定） */
+    SR.normalDamageOf = function (stats) {
+        const raw = stats.skillDamage * C.stats.normalSkillFactor + stats.baseDamage * C.stats.normalBaseFactor;
+        return raw * (C.stats.damageScale === undefined ? 1 : C.stats.damageScale);
+    };
+
+    SR.critDamageOf = function (stats) {
+        return SR.normalDamageOf(stats) * stats.critDamage;
+    };
+
+    SR.fusionFor = function (id) {
+        return C.fusion.options.find(function (f) { return f.id === id; }) || null;
+    };
+})(window.SR);

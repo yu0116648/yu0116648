@@ -1,0 +1,344 @@
+/* 全部数值集中于此；AI 生成内容，见 README.md 声明 */
+window.SR = window.SR || {};
+(function (SR) {
+    'use strict';
+
+    SR.CONFIG = {
+        demoScale: {
+            combatRoomDuration: 0.65,
+            bossEnrageTime: 0.6,
+            questDuration: 0.7,
+        },
+
+        canvas: {
+            viewWidth: 1080,
+            viewHeight: 640,
+            roomWidth: 2400,            // 大范围矩形石厅（镜头跟随玩家）
+            roomHeight: 1600,
+            wallThickness: 28,
+        },
+
+        player: {
+            baseHp: 100,
+            radius: 14,
+            pickupRadius: 95,
+            invuln: 0.65,
+            contactDamageMult: 0.55,
+            dashCooldown: 6.0,          // 减少闪避频率
+            dashDuration: 0.14,
+            dashSpeedMult: 2.2,
+            attackInterval: 0.72,       // 自动攻击基础间隔（受冷却缩减影响）
+        },
+
+        // 8 项基础属性 + 吸血 / 回血两项生存属性
+        // 常规伤害 = (技能伤害 * 0.75 + 基础伤害 * 50%) * damageScale
+        // 暴击伤害 = 常规伤害 * 暴击伤害倍率（默认 1.5）
+        stats: {
+            baseDamage: 100,
+            skillDamage: 50,
+            critRate: 0.05,
+            critDamage: 1.5,
+            moveSpeed: 200,
+            luck: 10,
+            attackRange: 150,           // 缩小的自动攻击半径，需主动贴近怪物
+            cdr: 0,
+            lifesteal: 0,               // 造成伤害时按比例吸血
+            regen: 0,                   // 每秒按最大生命比例回血，上限 75% 最大生命
+            normalSkillFactor: 0.75,
+            normalBaseFactor: 0.5,
+            damageScale: 0.35,          // 伤害系数：初始常规伤害 ≈ 31，暴击 ≈ 46
+            critRateCap: 0.95,
+            cdrCap: 0.65,
+            lifestealCap: 0.25,
+            lifestealSingleCap: 0.05,   // 单次吸血 ≤ 5% 最大生命
+            lifestealCardBudget: 0.20,  // 每张吸血卡累计回复上限 ≤ 20% 最大生命
+            regenCapRatio: 0.75,        // 回血上限 75% 最大生命
+        },
+
+        statMeta: {
+            baseDamage: { name: '基础伤害', format: 'int', cardBase: 100, desc: '常规伤害的主要来源（×50%）' },
+            skillDamage: { name: '技能伤害', format: 'int', cardBase: 50, desc: '法术 / 武器加伤（×0.75）' },
+            critRate: { name: '暴击率', format: 'percent', cardBase: 0.10, desc: '触发暴击的概率' },
+            critDamage: { name: '暴击伤害', format: 'mult', cardBase: 1.5, desc: '暴击时的伤害倍率' },
+            moveSpeed: { name: '移速', format: 'int', cardBase: 200, desc: '角色移动速度（px/s）' },
+            luck: { name: '幸运', format: 'int', cardBase: 10, desc: '提高抽取高品质卡牌概率' },
+            attackRange: { name: '攻击范围', format: 'int', cardBase: 150, desc: '自动攻击可命中的距离' },
+            cdr: { name: '冷却缩减', format: 'percent', cardBase: 0.10, desc: '缩短自动攻击间隔' },
+            lifesteal: { name: '吸血', format: 'percent', cardBase: 0.06, desc: '击伤怪物回血，单次 ≤5%、全局累计 ≤20% 最大生命' },
+            regen: { name: '回血', format: 'percent', cardBase: 0.02, desc: '每秒按最大生命比例回复，最多回至 75% 生命' },
+        },
+
+        // 卡牌：只看属性值增幅 10%~50%，对应白 / 蓝 / 紫 / 红四档
+        cards: {
+            choicesPerLevel: 3,
+            statKeys: ['baseDamage', 'skillDamage', 'critRate', 'critDamage', 'moveSpeed', 'luck',
+                'attackRange', 'cdr', 'lifesteal', 'regen'],
+            minIncrease: 0.10,
+            maxIncrease: 0.50,
+            luckBiasPerPoint: 0.005,
+            luckBiasCap: 0.55,
+            tiers: [
+                { id: 'common', name: '普通', min: 0.10, max: 0.20, color: '#f4f7ff', border: '#c8d3ec', glow: '#dbe4ff' },
+                { id: 'elite', name: '精英', min: 0.20, max: 0.30, color: '#5ec8ff', border: '#2a9df4', glow: '#8ad9ff' },
+                { id: 'epic', name: '史诗', min: 0.30, max: 0.40, color: '#b57cff', border: '#8d4de8', glow: '#d8b4ff' },
+                { id: 'legendary', name: '传说', min: 0.40, max: 0.50, color: '#ff5d73', border: '#f2325b', glow: '#ffadc0' },
+            ],
+        },
+
+        // 升级所需经验随等级明显增长，避免开局几秒就连续弹卡
+        xp: { base: 70, linear: 32, quadratic: 7 },
+
+        // 怪物始终追击玩家，总血量 / 移速 / 伤害随时间增长
+        scaling: {
+            hpPerMinute: 0.12,
+            speedPerMinute: 0.045,
+            damagePerMinute: 0.05,
+            speedCap: 1.8,
+            damageCap: 2.2,
+        },
+
+        spawn: {
+            rangedRatio: 0.06,         // 远程怪比例进一步降低
+            baseRate: 0.75,            // 开局怪物数量减少
+            ratePerMinute: 0.18,
+            maxRate: 3.2,
+            surgeMultiplier: 1.45,
+            surgeMinDuration: 10,
+            surgeMaxDuration: 16,
+            surgeMinInterval: 40,
+            surgeMaxInterval: 64,
+            maxOnScreen: 140,
+            minPlayerDistance: 420,    // 刷怪点远离角色，避免突然贴脸承伤
+        },
+
+        enemies: {
+            slime: {
+                name: '果冻史莱姆', hp: 52, speed: 96, damage: 5, xp: 12,
+                attackInterval: 1.1, radius: 13, color: '#7ad7ff',
+            },
+            archer: {
+                name: '弓手哥布林', hp: 46, speed: 100, damage: 4, xp: 14,
+                attackInterval: 2.5, projectileSpeed: 175, radius: 12,
+                keepDistance: 145, color: '#a2e07a',
+            },
+            charger: {
+                name: '尖角冲锋兽', hp: 72, speed: 108, damage: 7, xp: 18,
+                telegraph: 0.85, cooldown: 3.6, chargeSpeed: 275, radius: 14,
+                color: '#ff9f7a',
+            },
+            mini: {
+                name: '小史莱姆', hp: 22, speed: 118, damage: 3, xp: 5,
+                attackInterval: 1.1, radius: 9, color: '#a9e8ff',
+            },
+            elite: { hpMult: 2.4, damageMult: 1.4, radiusMult: 1.32, xpMult: 3 },
+            timeUnlock: { archer: 60, charger: 110 },
+            affixes: ['迅捷', '硬壳', '分裂', '光环'],
+        },
+
+        // 元素只在 5 级与 15 级选择，共两次；不与卡牌绑定
+        elements: {
+            choiceLevels: [5, 15],
+            duration: 3.2,
+            reactionCD: 0.5,
+            burnDps: 6,
+            chillSlow: 0.3,
+            acidDefPerStack: 0.1,
+            acidMaxStacks: 3,
+            colors: { fire: '#ff7a59', ice: '#5cc8ff', lightning: '#ffd54f', acid: '#9bd65f' },
+            icons: { fire: '🔥', ice: '❄', lightning: '⚡', acid: '🧪' },
+            descriptions: {
+                fire: { name: '火焰', status: '灼烧', desc: '命中附加灼烧，持续造成伤害' },
+                ice: { name: '冰霜', status: '减速', desc: '命中附加减速，拖住怪潮' },
+                lightning: { name: '雷电', status: '感电', desc: '命中附带感电，可触发连锁' },
+                acid: { name: '酸液', status: '腐蚀', desc: '命中叠加腐蚀，降低敌人减伤' },
+            },
+        },
+
+        // 7 / 14 级元素融合（最多 2 次）
+        fusion: {
+            levels: [7, 14],
+            maxFusions: 2,
+            options: [
+                { id: 'overload', name: '火雷·过载', pair: ['fire', 'lightning'], icon: '💥', color: '#ff7a59', desc: '火/雷命中触发范围爆炸，伤害 +25%' },
+                { id: 'shock_spread', name: '冰雷·感电扩散', pair: ['ice', 'lightning'], icon: '⚡', color: '#5cc8ff', desc: '冰/雷命中连锁弹射 +1，伤害 +20%' },
+                { id: 'corrosive_burn', name: '酸火·腐蚀燃烧', pair: ['acid', 'fire'], icon: '☄', color: '#ff9f43', desc: '酸/火灼烧伤害 +60%，伤害 +20%' },
+                { id: 'brittle', name: '酸冰·脆化', pair: ['acid', 'ice'], icon: '❄', color: '#b57cff', desc: '酸/冰命中附加 20% 易伤，伤害 +20%' },
+            ],
+        },
+
+        // 专属技能 / 武器（每级升级 +1 技能等级；20 级解锁单法术契约）
+        weapons: {
+            astral_orb: {
+                name: '星体法球', type: 'ranged', icon: '✦', color: '#a78bfa',
+                desc: '自动追踪法球，随等级解锁分裂与连发',
+            },
+            arcane_greatsword: {
+                name: '奥术阔剑', type: 'melee', icon: '⚔', color: '#b8dcff',
+                desc: '旋转大剑横扫，每 3 次抖剑增伤 60%',
+            },
+            sun_pulse: {
+                name: '太阳脉冲', type: 'ranged', icon: '☀', color: '#ffbe4f',
+                desc: '近身环形光爆，范围短、瞬间爆发高',
+            },
+            crescent_boomerang: {
+                name: '新月回旋镖', type: 'ranged', icon: '☾', color: '#89d6ff',
+                desc: '穿透并返回的月刃，往返两次命中',
+            },
+            arcane_bolt: {
+                name: '基础魔弹', type: 'ranged', icon: '✧', color: '#7bdff2',
+                desc: '通用法术：自动瞄准最近敌人发射魔弹',
+            },
+            iron_slash: {
+                name: '铁制长剑', type: 'melee', icon: '🗡', color: '#e6ecf8',
+                desc: '通用近战武器：前方扇形挥砍',
+            },
+        },
+
+        contract: {
+            spellLevel: 20,
+            damageMult: 1.8,
+            cooldownMult: 0.7,
+            name: '单法术契约',
+        },
+
+        characters: [
+            {
+                id: 'reginald', name: '雷金纳德', title: '星体法师', icon: '✦',
+                attackType: 'ranged', weaponId: 'astral_orb',
+                hpMult: 1, armor: 0, damageReduction: 0, sunDamage: 0, moonDamage: 0,
+                talentStats: { luck: 25 },
+                magnetChance: 0.28,       // 药水磁铁概率：击杀直接吸附经验球
+                color: '#9c88ff', hair: '#7b68ee', outfit: '#5b4bc4',
+                desc: '追踪星体法球自动清杂，天赋 +幸运 / 药水磁铁，新手友好。',
+                talent: '+幸运值 / 药水磁铁概率 · 专属星体法球（追踪、分裂/连发）',
+            },
+            {
+                id: 'ludwig', name: '路德维希', title: '大宝剑', icon: '⚔',
+                attackType: 'melee', weaponId: 'arcane_greatsword',
+                hpMult: 1.2, armor: 10, damageReduction: 0, sunDamage: 0, moonDamage: 0,
+                talentStats: { moveSpeed: -32 },
+                magnetChance: 0,
+                color: '#6fb8ff', hair: '#dce7ff', outfit: '#3d6cb5',
+                desc: '旋转奥术阔剑近战爆发，天赋 +护甲 -移速。',
+                talent: '+护甲 -移速 · 专属奥术阔剑（旋转大剑、抖剑增伤）',
+            },
+            {
+                id: 'sun_mage', name: '太阳法师', title: '烈日咏者', icon: '☀',
+                attackType: 'ranged', weaponId: 'sun_pulse',
+                hpMult: 0.8, armor: 0, damageReduction: 0, sunDamage: 0.25, moonDamage: 0,
+                talentStats: {},
+                magnetChance: 0,
+                color: '#ffb84f', hair: '#ff9f43', outfit: '#e86a33',
+                desc: '太阳脉冲短距高爆，手短易暴毙，适合贴身拉扯。',
+                talent: '+太阳伤害 · 专属太阳脉冲（短距爆发）',
+            },
+            {
+                id: 'moon_mage', name: '月亮法师', title: '银月守望', icon: '☾',
+                attackType: 'ranged', weaponId: 'crescent_boomerang',
+                hpMult: 0.95, armor: 0, damageReduction: 0.12, sunDamage: 0, moonDamage: 0.18,
+                talentStats: {},
+                magnetChance: 0,
+                color: '#89d6ff', hair: '#b8dcff', outfit: '#5a82c4',
+                desc: '新月回旋镖穿透并返回，兼顾控场与清杂，天赋 +月伤 / 减伤。',
+                talent: '+月伤 / 减伤 · 专属新月回旋镖（穿透 + 返回）',
+            },
+        ],
+
+        // 局内增益：遗物、卷轴、小游戏
+        bonuses: {
+            relics: [
+                { id: 'star_charm', name: '星辉护符', icon: '★', desc: '暴击率 +10%', stat: 'critRate', add: 0.10 },
+                { id: 'wind_boots', name: '疾风短靴', icon: '✧', desc: '移速 +12%', stat: 'moveSpeed', mult: 1.12 },
+                { id: 'greed_ring', name: '贪婪指环', icon: '◈', desc: '幸运 +18', stat: 'luck', add: 18 },
+                { id: 'life_crystal', name: '生命结晶', icon: '♥', desc: '最大生命 +25 并回复', hpAdd: 25 },
+                { id: 'hourglass', name: '冷却沙漏', icon: '⌛', desc: '冷却缩减 +10%', stat: 'cdr', add: 0.10 },
+                { id: 'sun_emblem', name: '日轮徽章', icon: '☀', desc: '基础伤害 +15%', stat: 'baseDamage', mult: 1.15 },
+            ],
+            scrolls: [
+                { id: 'fury', name: '狂怒卷轴', icon: '📜', desc: '25 秒内伤害 +35%', duration: 25, damageMult: 1.35 },
+                { id: 'haste', name: '疾行卷轴', icon: '📜', desc: '25 秒内移速 +25%、攻速 +25%', duration: 25, speedMult: 1.25, cooldownMult: 0.75 },
+                { id: 'barrier', name: '守护卷轴', icon: '📜', desc: '25 秒内减伤 30%', duration: 25, drAdd: 0.30 },
+            ],
+        },
+
+        // 任务取代随机事件，完成后额外一次卡牌选择
+        quests: [
+            { id: 'kill', name: '清剿任务', goal: '击败 16 只怪物', type: 'kill', target: 16 },
+            { id: 'survive', name: '守卫任务', goal: '在任务区域存活 22 秒', type: 'survive', duration: 22 },
+            { id: 'braziers', name: '点火任务', goal: '点亮房间内 2 座火盆', type: 'brazier', target: 2 },
+            { id: 'orb', name: '光球任务', goal: '把光球推入金色法阵', type: 'orb', target: 1 },
+        ],
+
+        boss: {
+            hpPerFloor: 0.25,
+            baseHpScale: 0.65,
+            damagePerFloor: 0.12,
+            enrageTime: 165,
+            phase2Time: 80,
+            phase2HpRatio: 0.5,
+            reinforceMin: 14,
+            reinforceMax: 18,
+            templates: [
+                {
+                    id: 'shield', name: '裂盾守卫', hp: 1450, shield: 560,
+                    shieldDR: 0.7, brokenVulnerable: 0.45, brokenDuration: 5,
+                    shieldRegen: 16, speed: 78, radius: 34, attackInterval: 1.5,
+                    color: '#5cc8ff', mechanic: '护盾存在时减伤 70%；爆炸与腐蚀可高效破盾',
+                },
+                {
+                    id: 'mitigation', name: '铁壁巫妖', hp: 1550, shield: 0,
+                    dr: 0.45, speed: 84, radius: 32, attackInterval: 1.3,
+                    color: '#9bd65f', mechanic: '常驻减伤 45%；腐蚀层数可降低减伤',
+                },
+                {
+                    id: 'barrage', name: '星陨法核', hp: 1350, shield: 0,
+                    dr: 0, speed: 94, radius: 30, attackInterval: 2.8, homingInterval: 5,
+                    color: '#ff7a59', mechanic: '环形弹幕 + 追踪弹，靠走位穿过缺口',
+                },
+            ],
+        },
+
+        dungeon: {
+            floors: 3,
+            roomsPerFloor: 2, // 每层第 1 房普通/任务/精英，第 2 房固定 Boss 房
+            portalCount: 2,
+            themes: {
+                open: {
+                    name: '晴空石厅', desc: '开阔明亮的石厅，中央石阵稀疏，适合拉扯',
+                    pillarScale: 0.95, peripheralRocks: 10,
+                    accent: '#7bdff2', floorTop: '#f4f0ff', floorBottom: '#dce6fb',
+                },
+                narrow: {
+                    name: '月影回廊', desc: '石阵更密集的回廊，适合范围与穿透',
+                    pillarScale: 1.18, peripheralRocks: 14,
+                    accent: '#b57cff', floorTop: '#eee7ff', floorBottom: '#d8d4f7',
+                },
+            },
+            // 中央石阵模板（每套至少 2 块独立岩石），外围另有 10~14 块散布岩石
+            templates: [
+                { name: '中央双岩', rects: [[0.41, 0.36, 0.06, 0.09], [0.53, 0.50, 0.06, 0.09]] },
+                { name: '三石鼎立', rects: [[0.38, 0.34, 0.06, 0.08], [0.56, 0.34, 0.06, 0.08], [0.47, 0.54, 0.06, 0.09]] },
+                { name: '中轴岩壁', rects: [[0.47, 0.28, 0.05, 0.15], [0.47, 0.56, 0.05, 0.15]] },
+                { name: '石门双柱', rects: [[0.40, 0.38, 0.05, 0.17], [0.55, 0.38, 0.05, 0.17]] },
+                { name: '错落石群', rects: [[0.35, 0.36, 0.05, 0.08], [0.59, 0.37, 0.05, 0.08], [0.47, 0.56, 0.06, 0.08]] },
+                { name: '四石拱卫', rects: [[0.38, 0.32, 0.05, 0.08], [0.56, 0.32, 0.05, 0.08], [0.38, 0.60, 0.05, 0.08], [0.56, 0.60, 0.05, 0.08]] },
+                { name: '斜列碎石', rects: [[0.35, 0.32, 0.05, 0.07], [0.47, 0.46, 0.05, 0.07], [0.59, 0.60, 0.05, 0.07]] },
+                { name: '双柱错岩', rects: [[0.46, 0.40, 0.06, 0.13], [0.55, 0.56, 0.05, 0.09]] },
+            ],
+        },
+
+        endless: {
+            difficultyPerCycle: 0.18,
+            bossHpPerCycle: 0.25,
+            spawnRatePerCycle: 0.1,
+            spawnRateCap: 8,
+            eliteRatioPerCycle: 0.01,
+            eliteRatioCap: 0.15,
+        },
+    };
+
+    SR.xpForLevel = function (level) {
+        const c = SR.CONFIG.xp;
+        return Math.round(c.base + c.linear * (level - 1) + c.quadratic * (level - 1) * (level - 1));
+    };
+})(window.SR);
