@@ -2,7 +2,7 @@
 
 ## 项目概况
 
-- 本仓库是三人协作开发的唯一代码载体。模块：`QtNewsReader/`（Qt Widgets AI 资讯聚合阅读器）、`QtTestDeployCheck/`（QTest + windeployqt 部署验证样例）。技术栈：C++17 / Qt 6 / CMake + Ninja。
+- 本仓库是三人协作开发的唯一代码载体。模块：`QtNewsReader/`（Qt Widgets AI 资讯聚合阅读器）、`QtTestDeployCheck/`（QTest + windeployqt 部署验证样例）、`Roguelike/`（程序化生成 Roguelike 策略游戏）。技术栈：C++17 / Qt 6 / CMake + Ninja。
 - 工作方式：每人独立 clone，在自己的分支上让 Agent 开发，提交后以 PR 合并；禁止三人共用一个工作目录同时跑 Agent。
 - 唯一事实来源：`CODEBUDDY.md` + `.codebuddy/rules/` + `docs/SPEC.md`。Agent 开始任务前必须先读这三处；需求与代码冲突时以 `docs/SPEC.md` 为准，变更契约须先改文档再改代码。
 
@@ -22,6 +22,8 @@
 | `QtNewsReader/src/articlemodel.*`、`mainwindow.*` | 界面与数据展示 |
 | `QtNewsReader/src/dailyexporter.*` | 日报导出 |
 | `QtNewsReader/tests/` | 测试与样本 |
+| `Roguelike/src/tiles.*`、`mapgen.*`、`mapview.*`、`main.cpp`、`Roguelike/tests/` | 地图生成与图形展示（成员 A） |
+| `Roguelike/src/` 其余战斗/AI/道具/存档/状态机模块 | 待分配（成员 B、C） |
 | 根 `CMakeLists.txt`、`CMakePresets.json`、`CODEBUDDY.md`、`.codebuddy/` | 公共契约，指定一人修改并经 PR 评审 |
 
 ## 统一构建与验证命令
