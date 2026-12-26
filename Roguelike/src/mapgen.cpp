@@ -11,6 +11,11 @@ namespace {
 const int kDx[4] = {1, -1, 0, 0};
 const int kDy[4] = {0, 0, 1, -1};
 
+bool isWalkableTerrain(Terrain t)
+{
+    return t != Terrain::Wall && t != Terrain::BreakableWall;
+}
+
 int wallNeighbors(const QVector<Terrain> &grid, int width, int height, int x, int y)
 {
     int count = 0;
@@ -33,7 +38,7 @@ QVector<int> bfsDistances(const QVector<Terrain> &grid, int width, int height, Q
 {
     QVector<int> dist(width * height, -1);
     if (start.x() < 0 || start.x() >= width || start.y() < 0 || start.y() >= height ||
-        grid[start.y() * width + start.x()] == Terrain::Wall) {
+        !isWalkableTerrain(grid[start.y() * width + start.x()])) {
         return dist;
     }
     QQueue<QPoint> queue;
@@ -47,7 +52,7 @@ QVector<int> bfsDistances(const QVector<Terrain> &grid, int width, int height, Q
             if (next.x() < 0 || next.x() >= width || next.y() < 0 || next.y() >= height)
                 continue;
             const int idx = next.y() * width + next.x();
-            if (grid[idx] == Terrain::Wall || dist[idx] != -1)
+            if (!isWalkableTerrain(grid[idx]) || dist[idx] != -1)
                 continue;
             dist[idx] = d + 1;
             queue.enqueue(next);
@@ -63,7 +68,7 @@ QVector<QPoint> largestRegion(const QVector<Terrain> &grid, int width, int heigh
     for (int y = 1; y < height - 1; ++y) {
         for (int x = 1; x < width - 1; ++x) {
             const int startIdx = y * width + x;
-            if (visited[startIdx] || grid[startIdx] == Terrain::Wall)
+            if (visited[startIdx] || !isWalkableTerrain(grid[startIdx]))
                 continue;
             QVector<QPoint> region;
             QQueue<QPoint> queue;
@@ -78,7 +83,7 @@ QVector<QPoint> largestRegion(const QVector<Terrain> &grid, int width, int heigh
                     if (next.x() < 0 || next.x() >= width || next.y() < 0 || next.y() >= height)
                         continue;
                     const int idx = next.y() * width + next.x();
-                    if (visited[idx] || grid[idx] == Terrain::Wall)
+                    if (visited[idx] || !isWalkableTerrain(grid[idx]))
                         continue;
                     visited[idx] = true;
                     queue.enqueue(next);
@@ -103,6 +108,109 @@ void deterministicShuffle(QVector<QPoint> &items, std::mt19937 &rng)
         const size_t j = dist(rng);
         std::swap(items[static_cast<size_t>(i)], items[j]);
     }
+}
+
+void carveCorridor(QVector<Terrain> &grid, int width, QPoint a, QPoint b, std::mt19937 &rng)
+{
+    std::uniform_int_distribution<int> feature(0, 99);
+    QVector<QPoint> corridor;
+    const int xStep = a.x() <= b.x() ? 1 : -1;
+    for (int x = a.x(); x != b.x() + xStep; x += xStep) {
+        const QPoint p(x, a.y());
+        if (grid[p.y() * width + p.x()] == Terrain::Wall)
+            grid[p.y() * width + p.x()] = Terrain::Floor;
+        if (p != a && p != b)
+            corridor.append(p);
+    }
+    const int yStep = a.y() <= b.y() ? 1 : -1;
+    for (int y = a.y(); y != b.y() + yStep; y += yStep) {
+        const QPoint p(b.x(), y);
+        if (grid[p.y() * width + p.x()] == Terrain::Wall)
+            grid[p.y() * width + p.x()] = Terrain::Floor;
+        if (p != a && p != b)
+            corridor.append(p);
+    }
+    deterministicShuffle(corridor, rng);
+    int doors = 0;
+    int traps = 0;
+    for (const QPoint &p : corridor) {
+        const int idx = p.y() * width + p.x();
+        if (grid[idx] != Terrain::Floor)
+            continue;
+        int adjacentWalls = 0;
+        for (int i = 0; i < 4; ++i) {
+            const QPoint n(p.x() + kDx[i], p.y() + kDy[i]);
+            if (n.x() < 0 || n.x() >= width || n.y() < 0 ||
+                n.y() >= grid.size() / width || grid[n.y() * width + n.x()] == Terrain::Wall)
+                ++adjacentWalls;
+        }
+        if (adjacentWalls >= 2 && doors < 1 && feature(rng) < 35) {
+            grid[idx] = Terrain::Door;
+            ++doors;
+        } else if (adjacentWalls <= 1 && traps < 2 && feature(rng) < 20) {
+            grid[idx] = Terrain::Trap;
+            ++traps;
+        }
+    }
+}
+
+QVector<Terrain> buildHybridGrid(int width, int height, std::mt19937 &rng)
+{
+    QVector<Terrain> grid(width * height, Terrain::Wall);
+    const int cols = 4;
+    const int rows = 3;
+    const int cellW = (width - 2) / cols;
+    const int cellH = (height - 2) / rows;
+    QVector<QPoint> centers;
+
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            const int maxW = qMax(5, qMin(cellW - 2, 10));
+            const int maxH = qMax(4, qMin(cellH - 2, 8));
+            std::uniform_int_distribution<int> wd(5, maxW);
+            std::uniform_int_distribution<int> hd(4, maxH);
+            const int w = wd(rng);
+            const int h = hd(rng);
+            const int x0 = 1 + c * cellW + (cellW - w) / 2;
+            const int y0 = 1 + r * cellH + (cellH - h) / 2;
+            for (int y = y0; y < y0 + h; ++y) {
+                for (int x = x0; x < x0 + w; ++x)
+                    grid[y * width + x] = Terrain::Floor;
+            }
+            centers.append(QPoint(x0 + w / 2, y0 + h / 2));
+        }
+    }
+
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 1; c < cols; ++c)
+            carveCorridor(grid, width, centers[r * cols + c - 1], centers[r * cols + c], rng);
+    }
+    for (int c = 0; c < cols; ++c) {
+        for (int r = 1; r < rows; ++r)
+            carveCorridor(grid, width, centers[(r - 1) * cols + c], centers[r * cols + c], rng);
+    }
+
+    // 相邻房间之间放一两块可破坏墙作为捷径（不影响主路连通性）
+    std::uniform_int_distribution<int> chance(0, 99);
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 1; c < cols; ++c) {
+            if (chance(rng) >= 45)
+                continue;
+            const QPoint a = centers[r * cols + c - 1];
+            const QPoint b = centers[r * cols + c];
+            const int midY = (a.y() + b.y()) / 2;
+            const int midX = (a.x() + b.x()) / 2;
+            for (int dx = -1; dx <= 1; ++dx) {
+                const int x = midX + dx;
+                // 找两房间之间的墙段
+                bool leftFloor = x - 1 > 0 && grid[midY * width + x - 1] == Terrain::Floor;
+                bool rightFloor = x + 1 < width - 1 && grid[midY * width + x + 1] == Terrain::Floor;
+                if (grid[midY * width + x] == Terrain::Wall && leftFloor && rightFloor)
+                    grid[midY * width + x] = Terrain::BreakableWall;
+            }
+        }
+    }
+    return grid;
 }
 
 } // namespace
@@ -145,13 +253,17 @@ DungeonMap MapGenerator::generate(const Options &options, QString *error)
         std::uniform_int_distribution<int> chance(0, 9999);
 
         QVector<Terrain> grid(width * height, Terrain::Wall);
-        for (int y = 1; y < height - 1; ++y) {
-            for (int x = 1; x < width - 1; ++x) {
-                grid[y * width + x] = (chance(rng) < threshold) ? Terrain::Wall : Terrain::Floor;
+        if (options.hybridLayout) {
+            grid = buildHybridGrid(width, height, rng);
+        } else {
+            for (int y = 1; y < height - 1; ++y) {
+                for (int x = 1; x < width - 1; ++x) {
+                    grid[y * width + x] = (chance(rng) < threshold) ? Terrain::Wall : Terrain::Floor;
+                }
             }
+            for (int i = 0; i < options.iterations; ++i)
+                grid = automataStep(grid, width, height);
         }
-        for (int i = 0; i < options.iterations; ++i)
-            grid = automataStep(grid, width, height);
 
         const QVector<QPoint> region = largestRegion(grid, width, height);
         if (region.size() < interior * 0.12)
@@ -163,8 +275,27 @@ DungeonMap MapGenerator::generate(const Options &options, QString *error)
         map.seed = seed;
         map.iterations = options.iterations;
         map.terrain = QVector<Terrain>(width * height, Terrain::Wall);
-        for (const QPoint &p : region)
-            map.set(p, Terrain::Floor);
+        for (const QPoint &p : region) {
+            const int idx = p.y() * width + p.x();
+            map.terrain[idx] = isWalkableTerrain(grid[idx]) && grid[idx] != Terrain::Floor
+                                   ? grid[idx]
+                                   : Terrain::Floor;
+        }
+        // 保留与可行走区域相邻的可破坏墙（可选捷径）
+        for (int y = 1; y < height - 1; ++y) {
+            for (int x = 1; x < width - 1; ++x) {
+                const int idx = y * width + x;
+                if (grid[idx] != Terrain::BreakableWall)
+                    continue;
+                for (int i = 0; i < 4; ++i) {
+                    const QPoint n(x + kDx[i], y + kDy[i]);
+                    if (map.inBounds(n) && map.isWalkable(n)) {
+                        map.terrain[idx] = Terrain::BreakableWall;
+                        break;
+                    }
+                }
+            }
+        }
 
         std::uniform_int_distribution<size_t> pick(0, static_cast<size_t>(region.size() - 1));
         map.spawn = region[static_cast<qsizetype>(pick(rng))];
@@ -187,7 +318,8 @@ DungeonMap MapGenerator::generate(const Options &options, QString *error)
         QVector<QPoint> candidates;
         for (const QPoint &p : region) {
             const int d = dist[p.y() * width + p.x()];
-            if (d >= 4 && p != map.spawn && p != map.exit)
+            if (d >= 4 && p != map.spawn && p != map.exit &&
+                map.at(p) != Terrain::Trap && map.at(p) != Terrain::Door)
                 candidates.append(p);
         }
         deterministicShuffle(candidates, rng);
@@ -215,6 +347,15 @@ DungeonMap MapGenerator::generate(const Options &options, QString *error)
                 continue;
             map.items.append(p);
             occupied.append(p);
+        }
+        if (options.placeKey && !candidates.isEmpty()) {
+            for (const QPoint &p : candidates) {
+                if (!occupied.contains(p)) {
+                    map.hasKey = true;
+                    map.keyPos = p;
+                    break;
+                }
+            }
         }
         return map;
     }

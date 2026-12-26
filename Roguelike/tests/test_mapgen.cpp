@@ -128,9 +128,11 @@ void TestMapGen::singleConnectedWalkableRegion()
         options.seed = seed;
         const DungeonMap map = MapGenerator::generate(options);
         int walkable = 0;
-        for (const Terrain t : map.terrain) {
-            if (t != Terrain::Wall)
-                ++walkable;
+        for (int y = 0; y < map.height; ++y) {
+            for (int x = 0; x < map.width; ++x) {
+                if (map.isWalkable(QPoint(x, y)))
+                    ++walkable;
+            }
         }
         QVERIFY(walkable > 50);
         QCOMPARE(reachableCount(map), walkable);

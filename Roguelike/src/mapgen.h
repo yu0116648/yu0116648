@@ -14,6 +14,8 @@ public:
         int enemyCount = 8;
         int itemCount = 5;
         quint32 seed = 1;
+        bool hybridLayout = false; // true: 房间+走廊混合布局，含门/陷阱/可破坏墙
+        bool placeKey = false;     // FindKey 目标时放置钥匙
     };
 
     static DungeonMap generate(const Options &options, QString *error = nullptr);

@@ -8,7 +8,14 @@ enum class Terrain : unsigned char {
     Floor = 1,
     Spawn = 2,
     Exit = 3,
+    Door = 4,
+    Trap = 5,
+    BreakableWall = 6,
 };
+
+enum class EnemyRole : unsigned char { Melee, Ranged, Charger, Support };
+enum class Intent : unsigned char { None, Attack, Move, Skill, Charge };
+enum class FloorObjective : unsigned char { Descend, KillAll, FindKey, TimedEscape };
 
 struct DungeonMap {
     int width = 0;
@@ -20,6 +27,9 @@ struct DungeonMap {
     QPoint exit;
     QVector<QPoint> enemies;
     QVector<QPoint> items;
+    QPoint keyPos;
+    bool hasKey = false;
+    int trapDamage = 4;
 
     int index(QPoint p) const { return p.y() * width + p.x(); }
 
@@ -39,5 +49,15 @@ struct DungeonMap {
             terrain[index(p)] = t;
     }
 
-    bool isWalkable(QPoint p) const { return at(p) != Terrain::Wall; }
+    bool isWalkable(QPoint p) const
+    {
+        const Terrain t = at(p);
+        return t != Terrain::Wall && t != Terrain::BreakableWall;
+    }
+
+    bool isOpaque(QPoint p) const
+    {
+        const Terrain t = at(p);
+        return t == Terrain::Wall || t == Terrain::BreakableWall;
+    }
 };
