@@ -1,0 +1,657 @@
+/* 界面控制：菜单、血条 / 经验条、基础属性面板、卡牌 / 元素 / 融合 / 任务交互 */
+window.SR = window.SR || {};
+(function (SR) {
+    'use strict';
+
+    const C = SR.CONFIG;
+    const $ = function (id) { return document.getElementById(id); };
+    const clamp = function (v, lo, hi) { return Math.max(lo, Math.min(hi, v)); };
+
+    function formatTime(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+    }
+
+    function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, function (c) {
+            return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+        });
+    }
+
+    class App {
+        constructor() {
+            this.selectedChar = C.characters[0].id;
+            this.selectedMode = C.characters[0].attackType;
+            this.selectedTheme = 'open';
+            this.game = null;
+            this.renderer = new SR.Renderer($('canvas'));
+            this.lastPhase = '';
+            this.panelOpen = true;
+            this.buildMenu();
+            this.bindMenu();
+            this.bindGameControls();
+            this.showScreen('menu');
+        }
+
+        showScreen(name) {
+            ['menu', 'game', 'result'].forEach(function (s) {
+                $(s).classList.toggle('hidden', s !== name);
+            });
+        }
+
+        buildMenu() {
+            const charWrap = $('characterCards');
+            charWrap.innerHTML = '';
+            C.characters.forEach((ch) => {
+                const weapon = C.weapons[ch.weaponId];
+                const btn = document.createElement('button');
+                btn.className = 'pick-card' + (ch.id === this.selectedChar ? ' selected' : '');
+                btn.style.setProperty('--accent', ch.color);
+                btn.innerHTML =
+                    '<div class="pick-head"><div class="pick-icon">' + ch.icon + '</div>' +
+                    '<div><div class="pick-name">' + ch.name + '</div>' +
+                    '<div class="pick-title">' + ch.title + ' · ' +
+                    (ch.attackType === 'melee' ? '近战' : '远程法术') + '</div></div>' +
+                    '<canvas class="char-portrait" width="72" height="80"></canvas></div>' +
+                    '<p class="pick-desc">' + ch.desc + '</p>' +
+                    '<div class="char-tags"><span>' + weapon.icon + ' ' + weapon.name + '</span>' +
+                    '<span>HP ' + Math.round(C.player.baseHp * ch.hpMult) + '</span></div>' +
+                    '<span class="pick-passive">天赋：' + ch.talent + '</span>';
+                const portrait = btn.querySelector('canvas');
+                const pctx = portrait.getContext('2d');
+                pctx.save();
+                pctx.translate(36, 46);
+                pctx.scale(1.35, 1.35);
+                SR.Sprites.drawPlayer(pctx, 0, 0, ch.id, -0.35, 0.4, {});
+                pctx.restore();
+                btn.addEventListener('click', () => {
+                    this.selectedChar = ch.id;
+                    this.selectedMode = ch.attackType;
+                    this.buildMenu();
+                });
+                charWrap.appendChild(btn);
+            });
+
+            const modeWrap = $('modeCards');
+            modeWrap.innerHTML = '';
+            [
+                { id: 'ranged', name: '远程法术', icon: '✧', desc: '自动释放法术追踪 / 穿透 / 爆发' },
+                { id: 'melee', name: '近战武器', icon: '⚔', desc: '自动挥砍与旋转，贴身高压输出' },
+            ].forEach((m) => {
+                const btn = document.createElement('button');
+                btn.className = 'pick-card' + (m.id === this.selectedMode ? ' selected' : '');
+                btn.style.setProperty('--accent', m.id === 'ranged' ? '#7bdff2' : '#ff8fab');
+                btn.innerHTML =
+                    '<div class="pick-head"><div class="pick-icon">' + m.icon + '</div>' +
+                    '<div><div class="pick-name">' + m.name + '</div>' +
+                    '<div class="pick-title">' + (m.id === 'ranged' ? '法术' : '常规武器') + '</div></div></div>' +
+                    '<p class="pick-desc">' + m.desc + '</p>';
+                btn.addEventListener('click', () => {
+                    this.selectedMode = m.id;
+                    this.buildMenu();
+                });
+                modeWrap.appendChild(btn);
+            });
+
+            const themeWrap = $('themeCards');
+            themeWrap.innerHTML = '';
+            Object.keys(C.dungeon.themes).forEach((key) => {
+                const th = C.dungeon.themes[key];
+                const btn = document.createElement('button');
+                btn.className = 'pick-card' + (key === this.selectedTheme ? ' selected' : '');
+                btn.style.setProperty('--accent', th.accent);
+                btn.innerHTML =
+                    '<div class="pick-head"><div class="pick-icon">' + (key === 'open' ? '◈' : '☾') + '</div>' +
+                    '<div><div class="pick-name">' + th.name + '</div>' +
+                    '<div class="pick-title">' + (key === 'open' ? '石阵稀疏' : '石阵密集') + '</div></div></div>' +
+                    '<p class="pick-desc">' + th.desc + '</p>';
+                btn.addEventListener('click', () => {
+                    this.selectedTheme = key;
+                    this.buildMenu();
+                });
+                themeWrap.appendChild(btn);
+            });
+        }
+
+        bindMenu() {
+            $('randomSeedBtn').addEventListener('click', () => {
+                $('seedInput').value = String(Math.floor(Math.random() * 99999999));
+            });
+            $('randomCharBtn').addEventListener('click', () => {
+                const pick = C.characters[Math.floor(Math.random() * C.characters.length)];
+                this.selectedChar = pick.id;
+                this.selectedMode = pick.attackType;
+                this.buildMenu();
+            });
+            $('startBtn').addEventListener('click', () => {
+                const seed = $('seedInput').value.trim() || '20261226';
+                this.startGame(seed, this.selectedChar, this.selectedTheme, this.selectedMode);
+            });
+            $('backMenuBtn').addEventListener('click', () => {
+                this.game = null;
+                this.showScreen('menu');
+            });
+            $('sameSeedBtn').addEventListener('click', () => {
+                const seed = $('restartSeed').value.trim() || (this.game ? this.game.seedText : '20261226');
+                this.startGame(seed, this.selectedChar, this.selectedTheme, this.selectedMode);
+            });
+            $('newSeedBtn').addEventListener('click', () => {
+                const seed = String(Math.floor(Math.random() * 99999999));
+                $('restartSeed').value = seed;
+                this.startGame(seed, this.selectedChar, this.selectedTheme, this.selectedMode);
+            });
+        }
+
+        startGame(seed, characterId, themeId, mode) {
+            this.selectedChar = characterId;
+            this.selectedTheme = themeId;
+            this.selectedMode = mode || C.characters.find(function (c) { return c.id === characterId; }).attackType;
+            $('seedInput').value = seed;
+            this.game = new SR.Game({
+                seed: seed, characterId: characterId, themeId: themeId, attackMode: this.selectedMode,
+            }, (g) => this.onGamePhase(g));
+            this.lastPhase = '';
+            this.showScreen('game');
+            $('canvas').focus();
+            this.syncPanels();
+            this.syncHUD();
+        }
+
+        onGamePhase(game) {
+            if (this.lastPhase !== game.phase) {
+                this.lastPhase = game.phase;
+                this.syncPanels();
+            }
+            this.syncHUD();
+        }
+
+        bindGameControls() {
+            const keyState = (code, down) => {
+                if (!this.game) return;
+                const k = code.toLowerCase();
+                if (k === 'w' || code === 'ArrowUp') this.game.input.up = down;
+                if (k === 's' || code === 'ArrowDown') this.game.input.down = down;
+                if (k === 'a' || code === 'ArrowLeft') this.game.input.left = down;
+                if (k === 'd' || code === 'ArrowRight') this.game.input.right = down;
+                if ((code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight') && down) {
+                    this.game.input.dash = true;
+                }
+            };
+            window.addEventListener('keydown', (e) => {
+                if (!this.game) return;
+                if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(e.code) >= 0) {
+                    e.preventDefault();
+                }
+                const g = this.game;
+                if (e.code === 'Escape') {
+                    if (g.phase === 'playing') { g.paused = !g.paused; this.syncPanels(); }
+                    return;
+                }
+                if (e.code === 'KeyC') { this.togglePanel(); return; }
+                if (e.code === 'KeyE' && g.phase === 'playing') { g.openPendingChoice(); return; }
+                if (e.code === 'Tab') {
+                    e.preventDefault();
+                    if (g.attackMode === 'melee' && g.phase === 'playing') g.toggleAutoAttack();
+                    return;
+                }
+                if (e.code === 'KeyF' && g.phase === 'playing') { g.toggleAttackMode(); return; }
+                if (g.phase === 'upgrade' && ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code) >= 0) {
+                    g.chooseUpgrade(Number(e.code.slice(-1)) - 1); return;
+                }
+                if (g.phase === 'element' && ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code) >= 0) {
+                    g.chooseElement(Number(e.code.slice(-1)) - 1); return;
+                }
+                if (g.phase === 'fusion' && ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code) >= 0) {
+                    g.chooseFusion(Number(e.code.slice(-1)) - 1); return;
+                }
+                if (g.phase === 'portal' && ['Digit1', 'Digit2'].indexOf(e.code) >= 0) {
+                    g.choosePortal(Number(e.code.slice(-1)) - 1); return;
+                }
+                if (g.phase === 'result' && e.code === 'KeyR') {
+                    this.startGame(g.seedText, this.selectedChar, this.selectedTheme, this.selectedMode);
+                    return;
+                }
+                keyState(e.code, true);
+            });
+            window.addEventListener('keyup', (e) => keyState(e.code, false));
+            window.addEventListener('blur', () => {
+                if (!this.game) return;
+                const input = this.game.input;
+                input.up = input.down = input.left = input.right = input.dash = input.pointerDown = false;
+            });
+
+            const canvas = $('canvas');
+            const updateAim = (e) => {
+                if (!this.game) return;
+                this.game.input.aim = this.canvasToWorld(e);
+            };
+            canvas.addEventListener('pointermove', updateAim);
+            canvas.addEventListener('pointerdown', (e) => {
+                if (!this.game) return;
+                canvas.focus();
+                updateAim(e);
+                if (this.game.phase === 'playing') {
+                    this.game.input.pointerDown = true;
+                    if (canvas.setPointerCapture) {
+                        try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* 合成事件无活动指针 */ }
+                    }
+                    if (this.game.manualMeleeMode()) this.game.manualAttack();
+                } else if (this.game.phase === 'portal') {
+                    const point = this.game.input.aim;
+                    for (let i = 0; i < this.game.portals.length; ++i) {
+                        const portal = this.game.portals[i];
+                        if (Math.hypot(point.x - portal.x, point.y - portal.y) <= portal.radius + 24) {
+                            this.game.choosePortal(i);
+                            return;
+                        }
+                    }
+                }
+            });
+            const stopPointer = () => { if (this.game) this.game.input.pointerDown = false; };
+            canvas.addEventListener('pointerup', stopPointer);
+            canvas.addEventListener('pointercancel', stopPointer);
+            canvas.addEventListener('pointerleave', stopPointer);
+            canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+            $('pendingBtn').addEventListener('click', () => {
+                if (this.game) this.game.openPendingChoice();
+            });
+            $('panelBtn').addEventListener('click', () => this.togglePanel());
+            $('closePanelBtn').addEventListener('click', () => this.togglePanel());
+            $('modeBtn').addEventListener('click', () => this.game && this.game.toggleAttackMode());
+            $('autoBtn').addEventListener('click', () => {
+                if (this.game && this.game.attackMode === 'melee') this.game.toggleAutoAttack();
+            });
+            $('pauseBtn').addEventListener('click', () => {
+                if (!this.game || this.game.phase !== 'playing') return;
+                this.game.paused = !this.game.paused;
+                this.syncPanels();
+            });
+            $('resumeBtn').addEventListener('click', () => {
+                if (!this.game) return;
+                this.game.paused = false;
+                this.syncPanels();
+            });
+            $('abandonBtn').addEventListener('click', () => {
+                if (!this.game) return;
+                this.game.statsRuntime.causeOfDeath = '主动放弃';
+                this.game.finishRun(false);
+            });
+            $('refreshBtn').addEventListener('click', () => {
+                if (!this.game) return;
+                this.game.refreshUpgrades();
+                this.lastPhase = '';
+                this.syncPanels();
+            });
+            $('floorEndBtn').addEventListener('click', () => this.game && this.game.finishRun(true));
+            $('nextFloorBtn').addEventListener('click', () => this.game && this.game.nextFloor());
+            $('endRunBtn').addEventListener('click', () => this.game && this.game.finishRun(true));
+            $('endlessBtn').addEventListener('click', () => this.game && this.game.continueEndless());
+        }
+
+        togglePanel() {
+            this.panelOpen = !this.panelOpen;
+            $('game').querySelector('.game-layout').classList.toggle('panel-collapsed', !this.panelOpen);
+        }
+
+        canvasToWorld(e) {
+            const canvas = $('canvas');
+            if (!canvas || !this.game) return { x: 0, y: 0 };
+            const rect = canvas.getBoundingClientRect();
+            if (!rect.width || !rect.height) return { x: this.game.player.x, y: this.game.player.y };
+            const sx = (e.clientX - rect.left) / rect.width * C.canvas.viewWidth;
+            const sy = (e.clientY - rect.top) / rect.height * C.canvas.viewHeight;
+            const camX = clamp(this.game.player.x - C.canvas.viewWidth / 2,
+                0, Math.max(0, C.canvas.roomWidth - C.canvas.viewWidth));
+            const camY = clamp(this.game.player.y - C.canvas.viewHeight / 2,
+                0, Math.max(0, C.canvas.roomHeight - C.canvas.viewHeight));
+            return { x: sx + camX, y: sy + camY };
+        }
+
+        syncPanels() {
+            const g = this.game;
+            ['upgradePanel', 'elementPanel', 'fusionPanel', 'portalPanel', 'floorClearPanel', 'victoryPanel', 'pausePanel']
+                .forEach(function (id) { $(id).classList.add('hidden'); });
+            if (!g) return;
+            if (g.phase === 'upgrade') this.renderUpgradePanel(g);
+            else if (g.phase === 'element') this.renderElementPanel(g);
+            else if (g.phase === 'fusion') this.renderFusionPanel(g);
+            else if (g.phase === 'portal') this.renderPortalPanel(g);
+            else if (g.phase === 'floor_clear') this.renderFloorClearPanel(g);
+            else if (g.phase === 'victory_choice') $('victoryPanel').classList.remove('hidden');
+            else if (g.phase === 'result') { this.showScreen('result'); this.renderResult(g); }
+            else if (g.paused) $('pausePanel').classList.remove('hidden');
+        }
+
+        renderUpgradePanel(g) {
+            const eyebrow = g.upgradeContext === 'quest' ? 'QUEST REWARD · 额外抽卡'
+                : 'LEVEL UP · 属性卡三选一';
+            $('upgradeEyebrow').textContent = eyebrow;
+            const wrap = $('upgradeCards');
+            wrap.innerHTML = '';
+            g.upgradeChoices.forEach((card, i) => {
+                const btn = document.createElement('button');
+                btn.className = 'upgrade-card tier-' + card.tier.id;
+                btn.innerHTML =
+                    '<span class="uc-key">' + (i + 1) + '</span>' +
+                    '<div class="uc-top"><span class="chip uc-tier">' + card.tier.name + '</span>' +
+                    '<span class="chip">' + Math.round(card.inc * 100) + '% 增幅</span></div>' +
+                    '<div class="uc-name">' + card.statName + '</div>' +
+                    '<div class="uc-delta">' + SR.formatStatDelta(card.statKey, card.delta) + '</div>' +
+                    '<div class="uc-desc">' + card.desc + '</div>' +
+                    '<div class="uc-range">' + SR.formatStat(card.statKey, card.before) +
+                    ' → <b>' + SR.formatStat(card.statKey, card.after) + '</b></div>';
+                btn.addEventListener('click', () => g.chooseUpgrade(i));
+                wrap.appendChild(btn);
+            });
+            $('refreshBtn').disabled = g.refreshLeft <= 0;
+            $('refreshBtn').textContent = g.refreshLeft > 0
+                ? '刷新选项（剩余 ' + g.refreshLeft + ' 次）' : '本局刷新次数已用完';
+            $('upgradePanel').classList.remove('hidden');
+        }
+
+        renderElementPanel(g) {
+            const wrap = $('elementCards');
+            wrap.innerHTML = '';
+            g.elementChoices.forEach((el, i) => {
+                const btn = document.createElement('button');
+                btn.className = 'choice-card';
+                btn.style.setProperty('--tier', C.elements.colors[el.id]);
+                btn.style.setProperty('--tierGlow', C.elements.colors[el.id] + '55');
+                btn.innerHTML =
+                    '<span class="uc-key">' + (i + 1) + '</span>' +
+                    '<div class="el-emblem" style="--el:' + C.elements.colors[el.id] + '">' + el.icon + '</div>' +
+                    '<div class="uc-name">' + el.name + '</div>' +
+                    '<div class="uc-stat">附加状态：' + el.status + '</div>' +
+                    '<div class="uc-desc">' + el.desc + '</div>';
+                btn.addEventListener('click', () => g.chooseElement(i));
+                wrap.appendChild(btn);
+            });
+            $('elementPanel').classList.remove('hidden');
+        }
+
+        renderFusionPanel(g) {
+            const wrap = $('fusionCards');
+            wrap.innerHTML = '';
+            g.fusionChoices.forEach((f, i) => {
+                const btn = document.createElement('button');
+                btn.className = 'choice-card';
+                btn.style.setProperty('--tier', f.color);
+                btn.style.setProperty('--tierGlow', f.color + '55');
+                btn.innerHTML =
+                    '<span class="uc-key">' + (i + 1) + '</span>' +
+                    '<div class="choice-icon">' + f.icon + '</div>' +
+                    '<div class="uc-name">' + f.name + '</div>' +
+                    '<div class="uc-desc">' + f.desc + '</div>';
+                btn.addEventListener('click', () => g.chooseFusion(i));
+                wrap.appendChild(btn);
+            });
+            $('fusionPanel').classList.remove('hidden');
+        }
+
+        renderPortalPanel(g) {
+            const wrap = $('portalCards');
+            wrap.innerHTML = '';
+            g.portals.forEach((portal, i) => {
+                const info = SR.ROOM_TYPES[portal.type];
+                const btn = document.createElement('button');
+                btn.className = 'portal-card';
+                btn.style.setProperty('--accent', info.color);
+                const sub = portal.type === 'quest' ? '金色任务法阵 · 完成任务可额外抽卡'
+                    : portal.type === 'elite' ? '紫色精英领域 · 高风险高经验'
+                    : portal.type === 'boss' ? '猩红 Boss 结界 · 第 ' + g.floor + ' 层最终决战（不可跳过）'
+                    : '自然刷怪 + 怪潮，清场后选门';
+                btn.innerHTML =
+                    '<div class="portal-glyph">' + info.icon + '</div>' +
+                    '<div class="portal-name">' + info.name + '</div>' +
+                    '<div class="portal-sub">' + sub + '</div>' +
+                    '<div class="portal-sub" style="margin-top:10px;color:' + info.color + '">按 ' + (i + 1) + ' 或走进光门</div>';
+                btn.addEventListener('click', () => g.choosePortal(i));
+                wrap.appendChild(btn);
+            });
+            $('portalPanel').classList.remove('hidden');
+        }
+
+        renderFloorClearPanel(g) {
+            $('floorClearTitle').textContent = '第 ' + g.floor + ' 层通关';
+            $('floorClearDesc').textContent = '已击败层 Boss「' + (g.statsRuntime.bossType || '未知') +
+                '」，回复 25% 生命后进入第 ' + (g.floor + 1) + ' 层；也可以就此结算。';
+            $('nextFloorBtn').textContent = '进入第 ' + (g.floor + 1) + ' 层 →';
+            $('floorClearPanel').classList.remove('hidden');
+        }
+
+        renderResult(g) {
+            const r = g.resultSummary();
+            $('resultEyebrow').textContent = r.cleared ? 'VICTORY · RUN COMPLETE' : 'RUN OVER · FULL RESET';
+            $('resultTitle').textContent = r.cleared ? '通关结算' : '本局阵亡 · 完全归零';
+            $('resultSub').textContent = r.causeOfDeath + ' ｜ ' + r.character + ' · ' + r.theme + ' ｜ 种子 #' + r.seed;
+
+            const tiles = [
+                ['存活时间', formatTime(r.time), ''],
+                ['击败敌人', r.kills, ''],
+                ['等级 / 技能等级', 'Lv.' + r.level + ' / Lv.' + r.spellLevel, ''],
+                ['DPS', r.dps.toFixed(1), ''],
+                ['总输出', r.damageDealt, ''],
+                ['总承伤', r.damageTaken, r.damageTaken > 0 ? 'bad' : ''],
+                ['最近 5 秒最高承伤源', r.topRecentSource, 'bad'],
+                ['任务完成', r.questsCompleted, 'good'],
+                ['元素反应 / 冲突', (Object.values(r.reactions).reduce(function (a, b) { return a + b; }, 0)) + ' / ' + r.conflicts, ''],
+                ['Boss', r.bossType || '未抵达', ''],
+                ['单法术契约', r.contract ? '已解锁' : '未解锁', r.contract ? 'good' : ''],
+                ['无尽层数', r.endlessFloors, ''],
+            ];
+            $('resultStats').innerHTML = tiles.map(function (t) {
+                return '<div class="stat-tile"><div class="stat-label">' + t[0] + '</div>' +
+                    '<div class="stat-value ' + t[2] + '">' + t[1] + '</div></div>';
+            }).join('');
+
+            const maxVal = Math.max(1, ...r.sources.map(function (s) { return s.value; }));
+            $('resultSources').innerHTML = r.sources.length
+                ? r.sources.map(function (s) {
+                    return '<div class="source-row"><span class="source-name">' + escapeHtml(s.name) + '</span>' +
+                        '<div class="source-track"><div class="source-fill" style="width:' +
+                        (s.value / maxVal * 100) + '%"></div></div>' +
+                        '<span class="source-num">' + s.value + '</span></div>';
+                }).join('') : '<p class="panel-desc">本局未记录输出与承伤来源。</p>';
+
+            const elText = r.elements.map(function (id) {
+                return SR.ELEMENTS[id].icon + ' ' + SR.ELEMENTS[id].name;
+            }).join(' · ') || '未选择（5 / 15 级可选）';
+            const fusText = r.fusions.map(function (id) {
+                const f = SR.fusionFor(id);
+                return f ? f.icon + ' ' + f.name : id;
+            }).join(' · ') || '未融合（7 / 14 级可选）';
+            const tierCount = {};
+            for (const card of r.cards) tierCount[card.tier.name] = (tierCount[card.tier.name] || 0) + 1;
+            $('resultBuild').innerHTML =
+                '<div>最终基础伤害 <b>' + SR.formatStat('baseDamage', r.stats.baseDamage) +
+                '</b> · 技能伤害 <b>' + SR.formatStat('skillDamage', r.stats.skillDamage) +
+                '</b> · 暴击率 <b>' + SR.formatStat('critRate', r.stats.critRate) +
+                '</b> · 暴击伤害 <b>' + SR.formatStat('critDamage', r.stats.critDamage) + '</b></div>' +
+                '<div>元素：<b>' + elText + '</b></div>' +
+                '<div>融合：<b>' + fusText + '</b></div>' +
+                '<div>属性卡：' + Object.keys(tierCount).map(function (k) { return k + ' ×' + tierCount[k]; }).join(' · ') + '</div>' +
+                '<div>遗物：' + (r.relics.map(function (x) { return x.icon + ' ' + x.name; }).join('、') || '无') + '</div>' +
+                '<div>单法术契约：<b>' + (r.contract ? '已解锁' : '未解锁') + '</b> · 种子：<b>' + r.seed + '</b></div>';
+            $('restartSeed').value = r.seed;
+        }
+
+        syncHUD() {
+            const g = this.game;
+            if (!g) return;
+            const p = g.player;
+            $('hudCharIcon').textContent = g.character.icon;
+            $('hudCharIcon').style.background = g.character.color;
+            $('hudCharName').textContent = g.character.name + ' · ' + g.character.title;
+            $('hudLevel').textContent = 'Lv.' + p.level + ' · ' + g.theme.name;
+            $('hudTimer').textContent = formatTime(g.runTime);
+            $('hpFill').style.width = clamp(p.hp / p.maxHp * 100, 0, 100) + '%';
+            $('hpText').textContent = Math.ceil(p.hp) + ' / ' + p.maxHp + ' HP';
+            $('xpFill').style.width = clamp(p.xp / p.nextXp * 100, 0, 100) + '%';
+            $('xpText').textContent = Math.floor(p.xp) + ' / ' + p.nextXp + ' XP';
+
+            const cyclePrefix = g.endlessCycle > 0 ? '无尽第 ' + g.endlessCycle + ' 轮 · ' : '';
+            const roomInfo = cyclePrefix + '第 ' + g.floor + '/' + C.dungeon.floors + ' 层 · 第 '
+                + g.roomInFloor + '/' + C.dungeon.roomsPerFloor + ' 房';
+            const nextType = (g.plan[g.floor - 1] || [])[g.roomInFloor];
+            $('hudFloor').textContent = nextType === 'boss'
+                ? roomInfo + ' · 下一房 BOSS'
+                : roomInfo;
+            const info = SR.ROOM_TYPES[g.roomType];
+            $('hudRoomType').textContent = info.icon + ' ' + info.name;
+            $('hudRoomType').style.color = info.color;
+
+            const questEl = $('hudQuest');
+            if (g.quest && !g.quest.done) {
+                const q = g.quest;
+                questEl.textContent = '📜 ' + q.def.name + ' · ' + q.def.goal + '（' + q.progress +
+                    '/' + (q.def.target || q.def.duration) + '）';
+                questEl.classList.remove('hidden');
+            } else questEl.classList.add('hidden');
+
+            const weapon = C.weapons[g.weaponForMode()];
+            $('hudWeapon').textContent = weapon.icon + ' ' + weapon.name + ' Lv.' + g.spellLevel;
+            $('hudSeed').textContent = '#' + g.seedText;
+            const tags = [];
+            tags.push('<span class="tag-chip">' + (g.attackMode === 'melee' ? '近战武器' : '远程法术') + '</span>');
+            for (const id of g.elements) {
+                const el = SR.ELEMENTS[id];
+                tags.push('<span class="tag-chip el"><i class="el-dot" style="background:' +
+                    C.elements.colors[id] + '"></i>' + el.name + '</span>');
+            }
+            for (const id of g.fusions) {
+                const f = SR.fusionFor(id);
+                if (f) tags.push('<span class="tag-chip fusion">' + f.icon + ' ' + f.name + '</span>');
+            }
+            if (g.contract) tags.push('<span class="tag-chip fusion">✦ 单法术契约</span>');
+            $('hudBuildTags').innerHTML = tags.join('');
+            $('modeBtn').textContent = '切换 ' + (g.attackMode === 'melee' ? '远程 F' : '近战 F');
+            const autoBtn = $('autoBtn');
+            if (g.attackMode === 'melee') {
+                autoBtn.classList.remove('hidden');
+                autoBtn.textContent = g.autoAttack ? '自动攻击：开 Tab' : '自动攻击：关 Tab';
+            } else autoBtn.classList.add('hidden');
+
+            const bossHud = $('bossHud');
+            if (g.boss) {
+                const b = g.boss;
+                const t = b.template;
+                bossHud.classList.remove('hidden');
+                $('bossName').textContent = t.name;
+                $('bossPhase').textContent = '阶段 ' + b.phase;
+                const enrageAt = C.boss.enrageTime * C.demoScale.bossEnrageTime;
+                const enrageEl = $('bossEnrage');
+                if (b.enraged) { enrageEl.textContent = '已狂暴'; enrageEl.classList.remove('hidden'); }
+                else { enrageEl.textContent = '狂暴 ' + Math.ceil(enrageAt - g.roomTime) + 's'; enrageEl.classList.remove('hidden'); }
+                $('bossHpFill').style.width = clamp(b.hp / b.maxHp * 100, 0, 100) + '%';
+                $('bossHpText').textContent = Math.ceil(b.hp) + ' / ' + b.maxHp;
+                const shieldWrap = $('bossShieldWrap');
+                if (b.maxShield > 0) {
+                    shieldWrap.classList.add('active');
+                    $('bossShieldFill').style.width = clamp(b.shield / b.maxShield * 100, 0, 100) + '%';
+                    $('bossShieldText').textContent = '护盾 ' + Math.ceil(b.shield) + ' / ' + b.maxShield +
+                        (b.brokenTimer > 0 ? ' · 易伤 ' + Math.ceil(b.brokenTimer) + 's' : '');
+                } else shieldWrap.classList.remove('active');
+                $('bossMechanic').textContent = t.mechanic;
+            } else bossHud.classList.add('hidden');
+
+            const banner = $('banner');
+            if (g.banner) { banner.textContent = g.banner.text; banner.classList.remove('hidden'); }
+            else banner.classList.add('hidden');
+            const toast = $('eventToast');
+            if (g.notice) { toast.textContent = g.notice; toast.classList.remove('hidden'); }
+            else toast.classList.add('hidden');
+
+            const pendingEl = $('pendingBtn');
+            if (g.phase === 'playing' && g.pendingChoices.length) {
+                const label = { upgrade: '升级抽卡', element: '元素铭刻', fusion: '元素融合' };
+                const next = g.pendingChoices[0];
+                $('pendingTitle').textContent = label[next.type] || '属性卡';
+                $('pendingSub').textContent = '点击领取 · 待选 ' + g.pendingChoices.length + ' 项';
+                pendingEl.classList.remove('hidden');
+            } else pendingEl.classList.add('hidden');
+
+            $('bottomInfo').textContent = g.phase === 'portal' ? '选择传送门继续'
+                : g.phase === 'upgrade' ? '选择属性卡'
+                : g.phase === 'element' ? '选择元素'
+                : g.phase === 'fusion' ? '选择元素融合'
+                : (g.pendingChoices.length ? '待领 ' + g.pendingChoices.length + ' 项选择 · ' : '') +
+                  '敌人 ' + g.enemies.length + '/' + C.spawn.maxOnScreen +
+                  (g.surge ? ' · 怪潮 ' + Math.ceil(g.surge.left) + 's' : '');
+
+            this.syncStatPanel(g);
+        }
+
+        syncStatPanel(g) {
+            const p = g.player;
+            const s = g.stats;
+            $('statHeader').innerHTML =
+                '<span class="char-icon" style="background:' + g.character.color + '">' + g.character.icon + '</span>' +
+                '<div><b>' + g.character.name + '</b> · ' + g.character.title + '<br>' +
+                '<span style="color:#6b628a">Lv.' + p.level + ' · ' + p.hp.toFixed(0) + '/' + p.maxHp + ' HP</span></div>';
+
+            const cardDeltas = {};
+            for (const c of g.cards) cardDeltas[c.statKey] = (cardDeltas[c.statKey] || 0) + c.delta;
+            $('statList').innerHTML = C.cards.statKeys.map(function (key) {
+                const meta = C.statMeta[key];
+                const delta = cardDeltas[key] ? '<span class="sdelta">+' +
+                    SR.formatStatDelta(key, cardDeltas[key]).replace('+', '') + '</span>' : '';
+                return '<div class="stat-row"><span class="sname">' + meta.name + '</span>' +
+                    '<span class="sval">' + SR.formatStat(key, s[key]) + '</span>' + delta + '</div>';
+            }).join('');
+
+            const normal = SR.normalDamageOf(s);
+            const crit = SR.critDamageOf(s);
+            const interval = g.attackInterval();
+            const dpsApprox = (normal * (1 - s.critRate) + crit * s.critRate) / Math.max(0.05, interval);
+            const w = C.weapons[g.weaponForMode()];
+            $('damageCalc').innerHTML =
+                '<div class="calc-row"><span>常规伤害</span><b>' + Math.round(normal) + '</b></div>' +
+                '<div class="calc-row"><span>暴击伤害</span><b>' + Math.round(crit) + '</b></div>' +
+                '<div class="calc-row"><span>自动攻击间隔</span><b>' + interval.toFixed(2) + 's</b></div>' +
+                '<div class="calc-row"><span>理论 DPS</span><b>' + Math.round(dpsApprox) + '</b></div>' +
+                '<div class="calc-row"><span>护甲 / 减伤</span><b>' + (g.character.armor || 0) + ' / ' +
+                Math.round((g.character.damageReduction || 0) * 100) + '%</b></div>' +
+                '<div class="calc-row"><span>吸血剩余额度</span><b>' + g.lifestealBudget.toFixed(1) + ' HP</b></div>' +
+                '<div class="calc-row"><span>回血上限</span><b>' +
+                Math.round(C.stats.regenCapRatio * 100) + '% 生命</b></div>' +
+                '<div class="formula">常规 = (技能×0.75 + 基础×50%) × ' + C.stats.damageScale +
+                '<br>暴击 = 常规 × 暴击伤害倍率<br>吸血单次 ≤5%、全局累计 ≤20% 最大生命</div>';
+
+            const elementBadges = g.elements.length
+                ? g.elements.map(function (id) {
+                    return '<span class="gold"><i class="el-dot" style="background:' +
+                        C.elements.colors[id] + '"></i>' + C.elements.descriptions[id].name + '</span>';
+                }).join('') : '<span>5 / 15 级可选（0/2）</span>';
+            const fusionBadges = g.fusions.length
+                ? g.fusions.map(function (id) {
+                    const f = SR.fusionFor(id);
+                    return '<span class="red">' + (f ? f.icon + ' ' + f.name : id) + '</span>';
+                }).join('') : '<span>7 / 14 级可选（0/2）</span>';
+            const nextElement = C.elements.choiceLevels.find(function (lv) { return lv > p.level; });
+            const contractText = g.contract ? '<span class="red">✦ 单法术契约已解锁</span>'
+                : '<span>单法术契约：技能 Lv.' + g.spellLevel + '/' + C.contract.spellLevel + '</span>';
+            $('buildProgress').innerHTML =
+                '<div>' + w.icon + ' ' + w.name + ' Lv.' + g.spellLevel + '（' +
+                (g.attackMode === 'melee' ? '近战' : '远程') + '）· 抽卡 ' + g.cards.length + ' 张</div>' +
+                '<div class="badge-line">' + elementBadges + '</div>' +
+                '<div class="badge-line">' + fusionBadges + '</div>' +
+                '<div class="badge-line">' + contractText +
+                (nextElement ? '<span>下次元素 Lv.' + nextElement + '</span>' : '') + '</div>';
+
+            const relicText = g.relics.length
+                ? g.relics.map(function (r) { return r.icon + ' ' + r.name; }).join('、') : '暂无遗物（宝箱掉落）';
+            const scrollText = g.scrolls.length
+                ? g.scrolls.map(function (s) {
+                    return s.def.icon + ' ' + s.def.name + ' ' + Math.ceil(s.timeLeft) + 's';
+                }).join('、') : '暂无卷轴（临时 buff）';
+            const questText = g.quest && !g.quest.done ? '📜 ' + g.quest.def.goal : '当前无进行中任务';
+            $('bonusList').innerHTML =
+                '<div>遗物：' + relicText + '</div>' +
+                '<div>卷轴：' + scrollText + '</div>' +
+                '<div>任务：' + questText + '</div>';
+        }
+    }
+
+    SR.App = App;
+})(window.SR);

@@ -1,0 +1,475 @@
+/* Canvas 2D 渲染：二次元卡通石厅、特效区域、中央岩石、角色与战斗反馈 */
+window.SR = window.SR || {};
+(function (SR) {
+    'use strict';
+
+    const C = SR.CONFIG;
+    const clamp = function (v, lo, hi) { return Math.max(lo, Math.min(hi, v)); };
+
+    class Renderer {
+        constructor(canvas) {
+            this.canvas = canvas;
+            this.ctx = canvas.getContext('2d');
+            this.dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+            canvas.width = C.canvas.viewWidth * this.dpr;
+            canvas.height = C.canvas.viewHeight * this.dpr;
+            this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+            this.time = 0;
+            // 固定种子生成柔和石材斑点，无棋盘格
+            let s = 20261226;
+            const rnd = function () {
+                s = (s * 1664525 + 1013904223) >>> 0;
+                return s / 4294967296;
+            };
+            this.floorDetails = [];
+            for (let i = 0; i < 320; ++i) {
+                this.floorDetails.push({
+                    x: rnd() * C.canvas.roomWidth,
+                    y: rnd() * C.canvas.roomHeight,
+                    r: 1.5 + rnd() * 4,
+                    a: 0.03 + rnd() * 0.05,
+                });
+            }
+        }
+
+        draw(game, dt) {
+            this.time += dt || 0;
+            const ctx = this.ctx;
+            const viewW = C.canvas.viewWidth;
+            const viewH = C.canvas.viewHeight;
+            const roomW = C.canvas.roomWidth;
+            const roomH = C.canvas.roomHeight;
+            const camX = clamp(game.player.x - viewW / 2, 0, Math.max(0, roomW - viewW));
+            const camY = clamp(game.player.y - viewH / 2, 0, Math.max(0, roomH - viewH));
+            this.camX = camX;
+            this.camY = camY;
+
+            ctx.save();
+            ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+            ctx.clearRect(0, 0, viewW, viewH);
+            ctx.fillStyle = '#e8e4f8';
+            ctx.fillRect(0, 0, viewW, viewH);
+            ctx.translate(-camX, -camY);
+
+            this.drawRoom(ctx, game);
+            this.drawZone(ctx, game);
+            this.drawObstacles(ctx, game);
+            this.drawPortals(ctx, game);
+            this.drawProps(ctx, game);
+            this.drawPickups(ctx, game);
+            this.drawEnemies(ctx, game);
+            if (game.boss) this.drawBoss(ctx, game.boss);
+            this.drawProjectiles(ctx, game);
+            this.drawEffects(ctx, game);
+            this.drawPlayer(ctx, game);
+            this.drawFloats(ctx, game);
+            ctx.restore();
+
+            this.drawVignette(ctx, game, viewW, viewH);
+        }
+
+        drawRoom(ctx, game) {
+            const w = C.canvas.roomWidth;
+            const h = C.canvas.roomHeight;
+            const t = C.canvas.wallThickness;
+            const th = game.theme;
+            // 明亮二次元石厅：柔和奶白渐变，无棋盘格
+            const grad = ctx.createRadialGradient(w * 0.5, h * 0.42, 80, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+            grad.addColorStop(0, th.floorTop);
+            grad.addColorStop(1, th.floorBottom);
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, w, h);
+
+            // 装饰性浅石斑与花瓣点
+            for (const d of this.floorDetails) {
+                ctx.fillStyle = 'rgba(120, 130, 180, ' + d.a + ')';
+                ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill();
+            }
+
+            // 矩形石墙（浅蓝灰 + 砖缝 + 卡通描边）
+            ctx.fillStyle = '#c7d2ee';
+            ctx.fillRect(0, 0, w, t);
+            ctx.fillRect(0, h - t, w, t);
+            ctx.fillRect(0, 0, t, h);
+            ctx.fillRect(w - t, 0, t, h);
+            ctx.strokeStyle = 'rgba(90, 102, 145, 0.32)';
+            ctx.lineWidth = 1.5;
+            const brick = 72;
+            for (let x = t; x < w - t; x += brick) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0); ctx.lineTo(x, t);
+                ctx.moveTo(x + brick / 2, h - t); ctx.lineTo(x + brick / 2, h);
+                ctx.stroke();
+            }
+            for (let y = t; y < h - t; y += brick) {
+                ctx.beginPath();
+                ctx.moveTo(0, y); ctx.lineTo(t, y);
+                ctx.moveTo(w - t, y + brick / 2); ctx.lineTo(w, y + brick / 2);
+                ctx.stroke();
+            }
+            ctx.strokeStyle = '#7b8cc2';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(t, t, w - t * 2, h - t * 2);
+            ctx.strokeStyle = th.accent;
+            ctx.globalAlpha = 0.65;
+            ctx.lineWidth = 2;
+            ctx.strokeRect(t + 7, t + 7, w - (t + 7) * 2, h - (t + 7) * 2);
+            ctx.globalAlpha = 1;
+        }
+
+        /* Boss / 任务 / 精英：不同特效区域表明存在 */
+        drawZone(ctx, game) {
+            const z = game.zone;
+            if (!z) return;
+            const pulse = 1 + Math.sin(this.time * 2.6) * 0.035;
+            ctx.save();
+            ctx.translate(z.x, z.y);
+            ctx.fillStyle = z.type === 'boss' ? 'rgba(255, 93, 115, 0.14)'
+                : z.type === 'quest' ? 'rgba(255, 190, 79, 0.15)' : 'rgba(181, 124, 255, 0.14)';
+            ctx.beginPath(); ctx.arc(0, 0, z.r * pulse, 0, Math.PI * 2); ctx.fill();
+
+            // 旋转符文双环
+            ctx.save();
+            ctx.rotate(this.time * (z.type === 'boss' ? 0.35 : 0.18));
+            ctx.strokeStyle = z.color;
+            ctx.lineWidth = 3;
+            ctx.setLineDash(z.type === 'boss' ? [14, 10] : [8, 12]);
+            ctx.beginPath(); ctx.arc(0, 0, z.r * 0.92, 0, Math.PI * 2); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.lineWidth = 2;
+            ctx.globalAlpha = 0.7;
+            for (let i = 0; i < 8; ++i) {
+                const a = (i / 8) * Math.PI * 2;
+                ctx.save();
+                ctx.translate(Math.cos(a) * z.r * 0.78, Math.sin(a) * z.r * 0.78);
+                ctx.rotate(a + Math.PI / 2);
+                ctx.fillStyle = z.color;
+                ctx.font = 'bold 16px "Segoe UI Symbol", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText(z.type === 'boss' ? '✦' : z.type === 'quest' ? '❖' : '★', 0, 0);
+                ctx.restore();
+            }
+            ctx.restore();
+
+            if (z.type === 'boss') {
+                // 猩红火焰柱：明确提示 Boss 房
+                for (let i = 0; i < 6; ++i) {
+                    const a = (i / 6) * Math.PI * 2 + this.time * 0.25;
+                    const px = Math.cos(a) * z.r * 1.02;
+                    const py = Math.sin(a) * z.r * 1.02;
+                    const fh = 20 + Math.sin(this.time * 7 + i) * 7;
+                    ctx.shadowColor = '#ff5d73'; ctx.shadowBlur = 16;
+                    ctx.fillStyle = 'rgba(255, 93, 115, 0.85)';
+                    ctx.beginPath();
+                    ctx.moveTo(px - 7, py);
+                    ctx.quadraticCurveTo(px, py - fh, px + 7, py);
+                    ctx.closePath(); ctx.fill();
+                }
+                ctx.shadowBlur = 0;
+            } else if (z.type === 'quest') {
+                // 任务法阵：金色卷轴光柱
+                for (let i = 0; i < 4; ++i) {
+                    const a = (i / 4) * Math.PI * 2 - this.time * 0.2;
+                    const px = Math.cos(a) * z.r * 0.85;
+                    const py = Math.sin(a) * z.r * 0.85;
+                    ctx.fillStyle = 'rgba(255, 213, 79, 0.75)';
+                    ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
+                }
+            }
+            ctx.fillStyle = z.color;
+            ctx.font = 'bold 15px "PingFang SC", "Microsoft YaHei", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(z.label, 0, -z.r - 14);
+            ctx.restore();
+        }
+
+        drawObstacles(ctx, game) {
+            game.obstacles.forEach((o, idx) => {
+                const cx = o.x + o.w / 2;
+                const cy = o.y + o.h / 2;
+                const rx = o.w / 2;
+                const ry = o.h / 2;
+                let seed = (Math.round(cx * 13) ^ Math.round(cy * 31) ^ (idx * 7919)) >>> 0;
+                const rnd = function () {
+                    seed = (seed * 1664525 + 1013904223) >>> 0;
+                    return seed / 4294967296;
+                };
+                const pts = [];
+                const sides = 9;
+                for (let i = 0; i < sides; ++i) {
+                    const a = (i / sides) * Math.PI * 2;
+                    const jitter = 0.84 + rnd() * 0.16;
+                    pts.push({ x: cx + Math.cos(a) * rx * jitter, y: cy + Math.sin(a) * ry * jitter });
+                }
+                ctx.save();
+                ctx.shadowColor = 'rgba(70, 62, 110, 0.25)';
+                ctx.shadowBlur = 12;
+                ctx.shadowOffsetY = 5;
+                const g = ctx.createLinearGradient(o.x, o.y, o.x + o.w, o.y + o.h);
+                g.addColorStop(0, '#b9c6e4');
+                g.addColorStop(0.5, '#8fa3ca');
+                g.addColorStop(1, '#6d7fa8');
+                ctx.fillStyle = g;
+                ctx.beginPath();
+                pts.forEach(function (p, i) { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+                ctx.closePath(); ctx.fill();
+                ctx.restore();
+                ctx.strokeStyle = '#4a5678';
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                pts.forEach(function (p, i) { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+                ctx.closePath(); ctx.stroke();
+
+                // 卡通高光切面与苔藓
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
+                ctx.beginPath();
+                ctx.moveTo(pts[6].x, pts[6].y); ctx.lineTo(pts[7].x, pts[7].y);
+                ctx.lineTo(pts[8].x, pts[8].y); ctx.lineTo(pts[0].x, pts[0].y);
+                ctx.lineTo(cx - rx * 0.1, cy - ry * 0.15);
+                ctx.closePath(); ctx.fill();
+                ctx.fillStyle = 'rgba(136, 214, 148, 0.65)';
+                ctx.beginPath();
+                ctx.ellipse(cx + rx * 0.28, cy - ry * 0.32, rx * 0.18, ry * 0.1, 0.4, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        drawPortals(ctx, game) {
+            for (const portal of game.portals) {
+                const info = SR.ROOM_TYPES[portal.type];
+                const color = info.color;
+                ctx.save();
+                ctx.translate(portal.x, portal.y);
+                const pulse = 1 + Math.sin(this.time * 3.2) * 0.07;
+                ctx.shadowColor = color; ctx.shadowBlur = 24;
+                ctx.strokeStyle = color; ctx.lineWidth = 3.5;
+                ctx.beginPath(); ctx.arc(0, 0, portal.radius * pulse, 0, Math.PI * 2); ctx.stroke();
+                ctx.globalAlpha = 0.28;
+                ctx.fillStyle = color;
+                ctx.beginPath(); ctx.arc(0, 0, portal.radius * 0.82, 0, Math.PI * 2); ctx.fill();
+                ctx.globalAlpha = 1;
+                ctx.rotate(this.time * 0.8);
+                ctx.setLineDash([8, 10]); ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.arc(0, 0, portal.radius * 0.62, 0, Math.PI * 2); ctx.stroke();
+                ctx.setLineDash([]); ctx.rotate(-this.time * 0.8);
+                ctx.fillStyle = '#352b52';
+                ctx.font = 'bold 26px "Segoe UI Symbol", sans-serif';
+                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText(info.icon, 0, -2);
+                ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+                ctx.fillStyle = color;
+                ctx.fillText(info.name, 0, portal.radius + 20);
+                ctx.restore();
+            }
+        }
+
+        drawProps(ctx, game) {
+            const p = game.props;
+            if (p.chest) SR.Sprites.drawProp(ctx, p.chest, 'chest', this.time);
+            if (p.scroll && !p.scroll.taken) SR.Sprites.drawProp(ctx, p.scroll, 'scroll', this.time);
+            for (const b of p.braziers) SR.Sprites.drawProp(ctx, b, 'brazier', this.time);
+            if (p.orbGoal) SR.Sprites.drawProp(ctx, p.orbGoal, 'orbGoal', this.time);
+            if (p.orb) SR.Sprites.drawProp(ctx, p.orb, 'orb', this.time);
+        }
+
+        drawPickups(ctx, game) {
+            const bob = Math.sin(this.time * 5) * 2;
+            for (const g of game.pickups) {
+                ctx.save();
+                ctx.translate(g.x, g.y + bob);
+                ctx.shadowColor = '#7bdff2'; ctx.shadowBlur = 10;
+                ctx.fillStyle = '#7bdff2';
+                ctx.beginPath();
+                ctx.moveTo(0, -8); ctx.lineTo(7, 0); ctx.lineTo(0, 8); ctx.lineTo(-7, 0);
+                ctx.closePath(); ctx.fill();
+                ctx.strokeStyle = '#352b52'; ctx.lineWidth = 1.3; ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        drawEnemies(ctx, game) {
+            const E = C.elements;
+            for (const e of game.enemies) {
+                if (e.hp <= 0) continue;
+                SR.Sprites.drawEnemy(ctx, e, this.time);
+                ctx.save();
+                ctx.translate(e.x, e.y);
+                const bw = Math.max(30, e.radius * 2.3);
+                const by = -e.radius - 22;
+                ctx.fillStyle = 'rgba(43, 32, 73, 0.65)';
+                ctx.fillRect(-bw / 2, by, bw, 6);
+                ctx.fillStyle = e.isElite ? '#ffd54f' : '#6fe08a';
+                ctx.fillRect(-bw / 2, by, bw * clamp(e.hp / e.maxHp, 0, 1), 6);
+                ctx.strokeStyle = 'rgba(43,32,73,0.75)';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(-bw / 2, by, bw, 6);
+                let iconX = -18;
+                for (const key of ['fire', 'ice', 'lightning']) {
+                    if (e.status[key] > 0) {
+                        SR.Sprites.drawElementGlyph(ctx, key, iconX, by - 10, 7.5);
+                        iconX += 19;
+                    }
+                }
+                if (e.status.acidStacks > 0) {
+                    SR.Sprites.drawElementGlyph(ctx, 'acid', iconX, by - 10, 7.5);
+                    ctx.font = 'bold 10px "PingFang SC", sans-serif';
+                    ctx.fillStyle = '#2b2049';
+                    ctx.fillText('×' + e.status.acidStacks, iconX + 8, by - 6);
+                }
+                if (e.isElite) {
+                    ctx.font = 'bold 10px "PingFang SC", sans-serif';
+                    ctx.fillStyle = '#a86be8'; ctx.textAlign = 'center';
+                    ctx.fillText(e.affix, 0, e.radius + 16);
+                }
+                ctx.restore();
+            }
+        }
+
+        drawBoss(ctx, boss) {
+            SR.Sprites.drawBoss(ctx, boss, this.time);
+            ctx.save();
+            ctx.translate(boss.x, boss.y);
+            let ix = -26;
+            for (const key of ['fire', 'ice', 'lightning']) {
+                if (boss.status[key] > 0) {
+                    SR.Sprites.drawElementGlyph(ctx, key, ix, -boss.radius - 30, 10);
+                    ix += 26;
+                }
+            }
+            if (boss.status.acidStacks > 0) {
+                SR.Sprites.drawElementGlyph(ctx, 'acid', ix, -boss.radius - 30, 10);
+            }
+            ctx.restore();
+        }
+
+        drawProjectiles(ctx, game) {
+            for (const b of game.projectiles) {
+                ctx.save();
+                if (b.friendly) {
+                    ctx.shadowColor = b.color; ctx.shadowBlur = 10;
+                    ctx.fillStyle = b.color;
+                    ctx.beginPath(); ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2); ctx.fill();
+                    ctx.strokeStyle = '#352b52'; ctx.lineWidth = 1.2; ctx.stroke();
+                    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+                    ctx.beginPath(); ctx.arc(b.x - b.radius * 0.28, b.y - b.radius * 0.28,
+                        b.radius * 0.32, 0, Math.PI * 2); ctx.fill();
+                } else {
+                    ctx.fillStyle = b.color;
+                    ctx.shadowColor = b.color; ctx.shadowBlur = 10;
+                    ctx.beginPath(); ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2); ctx.fill();
+                    ctx.strokeStyle = '#352b52'; ctx.lineWidth = 1; ctx.stroke();
+                }
+                ctx.restore();
+            }
+        }
+
+        drawEffects(ctx, game) {
+            for (const x of game.fx) {
+                const a = clamp(x.life / x.maxLife, 0, 1);
+                ctx.save();
+                ctx.globalAlpha = a;
+                ctx.strokeStyle = x.color;
+                ctx.shadowColor = x.color; ctx.shadowBlur = 14;
+                if (x.type === 'arc') {
+                    ctx.lineWidth = 10;
+                    ctx.lineCap = 'round';
+                    ctx.beginPath();
+                    ctx.arc(x.x, x.y, x.r * (1.1 - a * 0.2), x.angle - 1.15, x.angle + 1.15);
+                    ctx.stroke();
+                } else {
+                    ctx.lineWidth = 3.5;
+                    ctx.beginPath(); ctx.arc(x.x, x.y, x.r * (1.25 - a * 0.35), 0, Math.PI * 2); ctx.stroke();
+                }
+                ctx.restore();
+            }
+        }
+
+        drawPlayer(ctx, game) {
+            const p = game.player;
+            if (game.manualMeleeMode() && game.phase === 'playing') {
+                const a = p.aimAngle;
+                const len = game.stats.attackRange * 0.62;
+                ctx.save();
+                ctx.strokeStyle = 'rgba(255, 110, 150, 0.9)';
+                ctx.lineWidth = 3;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(p.x + Math.cos(a) * 22, p.y + Math.sin(a) * 22);
+                ctx.lineTo(p.x + Math.cos(a) * len, p.y + Math.sin(a) * len);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, len, a - 1.05, a + 1.05);
+                ctx.setLineDash([6, 6]);
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                ctx.setLineDash([]);
+                if (game.input.aim) {
+                    const cx = game.input.aim.x;
+                    const cy = game.input.aim.y;
+                    ctx.strokeStyle = '#ff6e96';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath(); ctx.arc(cx, cy, 11, 0, Math.PI * 2); ctx.stroke();
+                    ctx.beginPath();
+                    ctx.moveTo(cx - 17, cy); ctx.lineTo(cx - 7, cy);
+                    ctx.moveTo(cx + 7, cy); ctx.lineTo(cx + 17, cy);
+                    ctx.moveTo(cx, cy - 17); ctx.lineTo(cx, cy - 7);
+                    ctx.moveTo(cx, cy + 7); ctx.lineTo(cx, cy + 17);
+                    ctx.stroke();
+                }
+                ctx.restore();
+            }
+            if (game.showRange && game.phase === 'playing') {
+                ctx.save();
+                ctx.strokeStyle = 'rgba(124, 216, 255, 0.35)';
+                ctx.setLineDash([6, 8]); ctx.lineWidth = 1.4;
+                ctx.beginPath(); ctx.arc(p.x, p.y, game.stats.attackRange, 0, Math.PI * 2); ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.restore();
+            }
+            ctx.save();
+            if (p.invuln > 0 && Math.floor(this.time * 20) % 2 === 0) ctx.globalAlpha = 0.6;
+            ctx.restore();
+            SR.Sprites.drawPlayer(ctx, p.x, p.y, game.character.id, p.aimAngle, this.time, {
+                moving: p.moving, walk: p.walkTime, recoil: p.recoil, hitFlash: p.hitFlash,
+            });
+            // 已铭刻元素以清晰矢量徽记环绕角色，直观展示当前元素
+            if (game.elements.length) {
+                game.elements.forEach((el, i) => {
+                    const a = this.time * 1.6 + (i / game.elements.length) * Math.PI * 2;
+                    const ex = p.x + Math.cos(a) * 36;
+                    const ey = p.y - 8 + Math.sin(a) * 18;
+                    SR.Sprites.drawElementGlyph(ctx, el, ex, ey, 9);
+                });
+            }
+        }
+
+        drawFloats(ctx, game) {
+            ctx.save();
+            ctx.textAlign = 'center';
+            ctx.font = 'bold 13px "PingFang SC", "Segoe UI", sans-serif';
+            for (const f of game.floats) {
+                ctx.globalAlpha = clamp(f.life / f.maxLife, 0, 1);
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = 'rgba(53, 43, 82, 0.9)';
+                ctx.strokeText(f.text, f.x, f.y);
+                ctx.fillStyle = f.color;
+                ctx.fillText(f.text, f.x, f.y);
+            }
+            ctx.restore();
+        }
+
+        drawVignette(ctx, game, w, h) {
+            const hurt = game.player.hitFlash > 0;
+            const lowHp = game.player.hp / game.player.maxHp < 0.3;
+            if (hurt || lowHp) {
+                const grad = ctx.createRadialGradient(w / 2, h / 2, w * 0.3, w / 2, h / 2, w * 0.75);
+                grad.addColorStop(0, 'rgba(255,60,90,0)');
+                grad.addColorStop(1, hurt ? 'rgba(255, 60, 90, 0.3)' : 'rgba(255, 60, 90, 0.12)');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, w, h);
+            }
+        }
+    }
+
+    SR.Renderer = Renderer;
+})(window.SR);

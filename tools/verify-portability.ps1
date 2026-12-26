@@ -16,9 +16,13 @@ try {
     ctest --preset $Preset --output-on-failure
     if ($LASTEXITCODE) { throw 'ctest failed' }
 
-    $exe = Join-Path $repoRoot (Join-Path ('build-' + $Preset) (Join-Path 'QtNewsReader' 'QtNewsReader.exe'))
     $deployQt = Join-Path $QtPrefix 'bin/windeployqt6.exe'
-    if ((Test-Path $exe) -and (Test-Path $deployQt)) {
+    $apps = @(
+        (Join-Path $repoRoot (Join-Path ('build-' + $Preset) (Join-Path 'QtNewsReader' 'QtNewsReader.exe'))),
+        (Join-Path $repoRoot (Join-Path ('build-' + $Preset) (Join-Path 'Roguelike' 'RoguelikeMapViewer.exe')))
+    )
+    foreach ($exe in $apps) {
+        if (-not ((Test-Path $exe) -and (Test-Path $deployQt))) { continue }
         & $deployQt --release $exe
         if ($LASTEXITCODE) { throw 'windeployqt failed' }
 
@@ -29,7 +33,7 @@ try {
         $proc = Start-Process -FilePath $exe -PassThru
         Start-Sleep -Seconds 3
         if ($proc.HasExited) { throw "deployed app exited unexpectedly ($($proc.ExitCode))" }
-        "PORTABILITY OK: clean-env startup verified (PID $($proc.Id))"
+        "PORTABILITY OK: $($proc.ProcessName) clean-env startup verified (PID $($proc.Id))"
         Stop-Process -Id $proc.Id -Force
     }
 } finally {

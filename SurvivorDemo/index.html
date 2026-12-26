@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>星辉回廊 · 二次元卡牌 Roguelike Demo</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+    <!-- 菜单 -->
+    <section id="menu" class="screen menu-screen">
+        <div class="menu-bg"></div>
+        <div class="menu-shell">
+            <header class="menu-header">
+                <div class="eyebrow">ANIME · AUTO ATTACK · CARD BUILD · NO META PROGRESSION</div>
+                <h1 class="game-title">星辉<span>回廊</span></h1>
+                <p class="subtitle">移动走位 · 自动攻击 · 属性卡牌 · 元素融合 · 死亡完全归零</p>
+            </header>
+
+            <div class="menu-grid">
+                <div class="menu-block">
+                    <h2 class="block-title"><span>01</span> 选择角色</h2>
+                    <div id="characterCards" class="char-grid"></div>
+                </div>
+                <div class="menu-row">
+                    <div class="menu-block">
+                        <h2 class="block-title"><span>02</span> 攻击类型</h2>
+                        <div id="modeCards" class="card-row two"></div>
+                    </div>
+                    <div class="menu-block">
+                        <h2 class="block-title"><span>03</span> 地牢主题</h2>
+                        <div id="themeCards" class="card-row two"></div>
+                    </div>
+                </div>
+                <div class="menu-block seed-block">
+                    <h2 class="block-title"><span>04</span> 世界种子</h2>
+                    <div class="seed-row">
+                        <input id="seedInput" type="text" maxlength="24" value="20261226" aria-label="世界种子">
+                        <button id="randomSeedBtn" class="btn ghost">随机种子</button>
+                        <button id="randomCharBtn" class="btn ghost">随机角色</button>
+                    </div>
+                    <p class="hint">同角色 + 攻击类型 + 种子，复现同一房间序列、任务、卡牌与 Boss。</p>
+                </div>
+            </div>
+
+            <footer class="menu-footer">
+                <div class="rules-note">
+                    <span class="pill">8 项基础属性</span>
+                    <span class="pill">白 / 蓝 / 紫 / 红卡牌</span>
+                    <span class="pill">5 / 15 级元素 · 7 / 14 级融合</span>
+                    <span class="pill">无局外成长 · 无读档</span>
+                </div>
+                <button id="startBtn" class="btn primary big">开始冒险 <span>→</span></button>
+            </footer>
+        </div>
+    </section>
+
+    <!-- 游戏 -->
+    <section id="game" class="screen game-screen hidden">
+        <div class="game-layout">
+            <div class="game-main">
+                <div class="hud-top">
+                    <div class="hud-card player-hud">
+                        <div class="hud-identity">
+                            <span id="hudCharIcon" class="char-icon">✦</span>
+                            <div>
+                                <div id="hudCharName" class="hud-name">雷金纳德</div>
+                                <div id="hudLevel" class="hud-sub">Lv.1 · 晴空石厅</div>
+                            </div>
+                            <div class="hud-num" id="hudTimer">00:00</div>
+                        </div>
+                        <div class="bar-row">
+                            <span class="bar-label">HP</span>
+                            <div class="bar hp-bar"><div id="hpFill" class="bar-fill"></div><span id="hpText">100 / 100</span></div>
+                        </div>
+                        <div class="bar-row">
+                            <span class="bar-label">XP</span>
+                            <div class="bar xp-bar"><div id="xpFill" class="bar-fill"></div><span id="xpText">0 / 12 XP</span></div>
+                        </div>
+                    </div>
+
+                    <div class="hud-card stage-hud">
+                        <div id="hudFloor" class="stage-main">第 1 层 · 第 1 房</div>
+                        <div id="hudRoomType" class="stage-sub">⚔ 战斗房</div>
+                        <div id="hudQuest" class="event-progress hidden"></div>
+                    </div>
+
+                    <div class="hud-card build-hud">
+                        <div class="build-line">
+                            <span id="hudWeapon" class="spell-badge">✦ 星体法球</span>
+                            <span id="hudSeed" class="seed-badge">#20261226</span>
+                        </div>
+                        <div id="hudBuildTags" class="tags"></div>
+                        <div class="build-actions">
+                            <button id="modeBtn" class="btn tiny ghost">切换 F</button>
+                            <button id="autoBtn" class="btn tiny ghost">自动攻击：开 Tab</button>
+                            <button id="panelBtn" class="btn tiny ghost">属性 C</button>
+                            <button id="pauseBtn" class="btn tiny ghost">暂停 Esc</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="arena-wrap">
+                    <canvas id="canvas" width="1080" height="640" tabindex="0"></canvas>
+
+                    <div id="bossHud" class="boss-hud hidden">
+                        <div class="boss-head">
+                            <span id="bossName" class="boss-name">裂盾守卫</span>
+                            <span id="bossPhase" class="boss-phase">阶段 1</span>
+                            <span id="bossEnrage" class="boss-enrage hidden">狂暴倒计时</span>
+                        </div>
+                        <div class="boss-bars">
+                            <div class="bar boss-hp"><div id="bossHpFill" class="bar-fill"></div><span id="bossHpText"></span></div>
+                            <div id="bossShieldWrap" class="bar boss-shield"><div id="bossShieldFill" class="bar-fill"></div><span id="bossShieldText"></span></div>
+                        </div>
+                        <div id="bossMechanic" class="boss-mechanic"></div>
+                    </div>
+
+                    <button id="pendingBtn" class="pending-float hidden" type="button">
+                        <span class="pending-icon">✦</span>
+                        <span class="pending-text">
+                            <b id="pendingTitle">升级抽卡</b>
+                            <small id="pendingSub">点击领取 · 待选 1</small>
+                        </span>
+                    </button>
+
+                    <div id="banner" class="banner hidden"></div>
+                    <div id="eventToast" class="event-toast hidden"></div>
+
+                    <!-- 升级属性卡三选一 -->
+                    <div id="upgradePanel" class="overlay-panel hidden">
+                        <div class="panel-card wide">
+                            <div class="panel-eyebrow" id="upgradeEyebrow">LEVEL UP · 属性卡三选一</div>
+                            <h2>选择一张属性卡</h2>
+                            <p class="panel-desc">卡面数值为属性增幅（10%~50%），按增幅划分普通 / 精英 / 史诗 / 传说；幸运越高越容易抽到高品质卡牌。按 1 / 2 / 3 快速选择。</p>
+                            <div id="upgradeCards" class="upgrade-cards"></div>
+                            <div class="panel-actions center">
+                                <button id="refreshBtn" class="btn ghost">刷新选项（每局 1 次）</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 元素选择（5 / 15 级） -->
+                    <div id="elementPanel" class="overlay-panel hidden">
+                        <div class="panel-card wide">
+                            <div class="panel-eyebrow">ELEMENT · 5 / 15 级专属选择，共两次</div>
+                            <h2>铭刻一种元素</h2>
+                            <p class="panel-desc">元素不绑定卡牌，仅在此处选择；两次选择不同元素可触发元素反应。</p>
+                            <div id="elementCards" class="choice-cards four"></div>
+                        </div>
+                    </div>
+
+                    <!-- 元素融合（7 / 14 级） -->
+                    <div id="fusionPanel" class="overlay-panel hidden">
+                        <div class="panel-card wide">
+                            <div class="panel-eyebrow">FUSION · 7 / 14 级，最多两次</div>
+                            <h2>融合元素</h2>
+                            <p class="panel-desc">选择一项元素融合，为对应元素的命中附加永久增益。按 1 / 2 / 3 / 4 快速选择。</p>
+                            <div id="fusionCards" class="choice-cards four"></div>
+                        </div>
+                    </div>
+
+                    <!-- 传送门 -->
+                    <div id="portalPanel" class="overlay-panel hidden">
+                        <div class="panel-card">
+                            <div class="panel-eyebrow">ROOM CLEARED · 选择下一房</div>
+                            <h2>选择下一房</h2>
+                            <p class="panel-desc">金色法阵为任务房、紫色领域为精英房、猩红结界为 Boss 房；进入 Boss 房的光门唯一且不可跳过，点击卡片或走进光门。</p>
+                            <div id="portalCards" class="portal-cards"></div>
+                        </div>
+                    </div>
+
+                    <!-- 每层 Boss 通关 -->
+                    <div id="floorClearPanel" class="overlay-panel hidden">
+                        <div class="panel-card">
+                            <div class="panel-eyebrow">FLOOR CLEARED</div>
+                            <h2 id="floorClearTitle">第 1 层通关</h2>
+                            <p class="panel-desc" id="floorClearDesc">击败层 Boss，回复 25% 生命后进入下一层；也可以就此结算。</p>
+                            <div class="panel-actions">
+                                <button id="floorEndBtn" class="btn ghost">结束并结算</button>
+                                <button id="nextFloorBtn" class="btn primary">进入第 2 层 →</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 通关选择 -->
+                    <div id="victoryPanel" class="overlay-panel hidden">
+                        <div class="panel-card">
+                            <div class="panel-eyebrow">BOSS DEFEATED</div>
+                            <h2>你走出了星辉回廊</h2>
+                            <p class="panel-desc">可以就此结算，也可以带着当前构筑进入无尽轮回（难度逐轮递增，死亡仍然完全归零）。</p>
+                            <div class="panel-actions">
+                                <button id="endRunBtn" class="btn ghost">结束并结算</button>
+                                <button id="endlessBtn" class="btn primary">继续无尽挑战 →</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 暂停 -->
+                    <div id="pausePanel" class="overlay-panel hidden">
+                        <div class="panel-card compact">
+                            <div class="panel-eyebrow">PAUSED</div>
+                            <h2>暂停</h2>
+                            <div class="panel-actions">
+                                <button id="resumeBtn" class="btn primary">继续</button>
+                                <button id="abandonBtn" class="btn ghost">放弃本局（归零）</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="hud-bottom">
+                    <span><kbd>WASD</kbd>/<kbd>方向键</kbd> 或 <b>按住左键</b> 移动</span>
+                    <span><b>自动攻击周围怪物</b></span>
+                    <span><kbd>F</kbd> 远程法术 / 近战武器</span>
+                    <span><kbd>Tab</kbd> 近战自动攻击开关（关闭后按住左键朝鼠标方向攻击）</span>
+                    <span><kbd>空格</kbd>/<kbd>Shift</kbd> 闪避</span>
+                    <span><kbd>C</kbd> 属性面板</span>
+                    <span><kbd>E</kbd> 领取右上角升级卡</span>
+                    <span id="bottomInfo" class="bottom-info"></span>
+                </div>
+            </div>
+
+            <!-- 角色基础面板 -->
+            <aside id="statPanel" class="stat-panel">
+                <div class="stat-panel-head">
+                    <div class="panel-eyebrow">CHARACTER STATUS</div>
+                    <h2>角色基础面板</h2>
+                    <button id="closePanelBtn" class="btn tiny ghost">收起 C</button>
+                </div>
+                <div id="statHeader" class="stat-header"></div>
+                <div class="stat-section-title">基础属性</div>
+                <div id="statList" class="stat-list"></div>
+                <div class="stat-section-title">伤害计算</div>
+                <div id="damageCalc" class="damage-calc"></div>
+                <div class="stat-section-title">构筑进度</div>
+                <div id="buildProgress" class="build-progress"></div>
+                <div class="stat-section-title">局内增益</div>
+                <div id="bonusList" class="bonus-list"></div>
+            </aside>
+        </div>
+    </section>
+
+    <!-- 结算 -->
+    <section id="result" class="screen result-screen hidden">
+        <div class="result-shell">
+            <div class="result-head">
+                <div id="resultEyebrow" class="eyebrow">RUN COMPLETE</div>
+                <h1 id="resultTitle">本局结算</h1>
+                <p id="resultSub" class="subtitle"></p>
+            </div>
+            <div id="resultStats" class="result-stats"></div>
+            <div class="result-columns">
+                <div class="result-box">
+                    <h3>承伤与输出来源</h3>
+                    <div id="resultSources" class="source-list"></div>
+                </div>
+                <div class="result-box">
+                    <h3>构筑复盘</h3>
+                    <div id="resultBuild" class="build-summary"></div>
+                </div>
+            </div>
+            <div class="result-footer">
+                <div class="seed-row">
+                    <input id="restartSeed" type="text" maxlength="24" aria-label="重开种子">
+                    <button id="sameSeedBtn" class="btn ghost">同种子重开</button>
+                    <button id="newSeedBtn" class="btn ghost">新种子重开</button>
+                </div>
+                <button id="backMenuBtn" class="btn primary">返回菜单</button>
+            </div>
+            <p class="disclaimer">死亡后等级、属性卡、元素、融合与局内增益全部清空；本 Demo 不提供读档、复活或任何永久属性。</p>
+        </div>
+    </section>
+</div>
+
+<script defer src="src/config.js"></script>
+<script defer src="src/rng.js"></script>
+<script defer src="src/types.js"></script>
+<script defer src="src/audio.js"></script>
+<script defer src="src/engine.js"></script>
+<script defer src="src/sprites.js"></script>
+<script defer src="src/renderer.js"></script>
+<script defer src="src/ui.js"></script>
+<script defer src="src/main.js"></script>
+</body>
+</html>
