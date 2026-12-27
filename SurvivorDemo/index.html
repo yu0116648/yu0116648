@@ -10,7 +10,7 @@
     <meta name="full-screen" content="yes">
     <meta name="x5-fullscreen" content="true">
     <title>星辉回廊 · 二次元卡牌 Roguelike Demo</title>
-    <link rel="stylesheet" href="styles.css?v=50">
+    <link rel="stylesheet" href="styles.css?v=51">
 </head>
 <body>
 <div id="app">
@@ -138,6 +138,9 @@
 
                 <div id="arena-wrap" class="arena-wrap">
                     <canvas id="canvas" width="1080" height="640" tabindex="0"></canvas>
+
+                    <!-- 横屏时 HUD 上滑收起后常驻边缘的小拉手，下滑或点击即可重新展开 -->
+                    <button id="hudHandle" class="hud-handle" type="button" aria-label="展开顶部面板">⌄ 下滑展开面板</button>
 
                     <!-- 手机端触控层：摇杆与功能键，电脑端完全隐藏 -->
                     <div id="touchControls" class="touch-controls">
@@ -354,16 +357,16 @@
     </div>
 </div>
 
-<script defer src="src/config.js?v=50"></script>
-<script defer src="src/rng.js?v=50"></script>
-<script defer src="src/sprites.js?v=50"></script>
-<script defer src="src/types.js?v=50"></script>
-<script defer src="src/audio.js?v=50"></script>
-<script defer src="src/meta.js?v=50"></script>
-<script defer src="src/platform.js?v=50"></script>
-<script defer src="src/engine.js?v=50"></script>
-<script defer src="src/renderer.js?v=50"></script>
-<script defer src="src/ui.js?v=50"></script>
-<script defer src="src/main.js?v=50"></script>
+<script defer src="src/config.js?v=51"></script>
+<script defer src="src/rng.js?v=51"></script>
+<script defer src="src/sprites.js?v=51"></script>
+<script defer src="src/types.js?v=51"></script>
+<script defer src="src/audio.js?v=51"></script>
+<script defer src="src/meta.js?v=51"></script>
+<script defer src="src/platform.js?v=51"></script>
+<script defer src="src/engine.js?v=51"></script>
+<script defer src="src/renderer.js?v=51"></script>
+<script defer src="src/ui.js?v=51"></script>
+<script defer src="src/main.js?v=51"></script>
 </body>
 </html>

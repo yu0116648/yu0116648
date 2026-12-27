@@ -601,6 +601,12 @@ assert(/id="landscapeExitBtn"/.test(htmlSrc) &&
     /p\.then\(\(\) => \{[\s\S]*?lockLandscape\(\)/.test(uiSrc) &&
     /setTimeout\(\(\) => \{\s*if \(this\.landscapeRequested\) ensureLandscape\(\);\s*\}, 360\)/.test(uiSrc),
     'landscape reliably falls back even when native fullscreen succeeds without orientation lock, with fixed exit button and dvh/dvw sizing');
+assert(/id="hudHandle"/.test(htmlSrc) && /\.mobile-ui\.hud-collapsed \.hud-top/.test(cssSrc) &&
+    /translateY\(-108%\)/.test(cssSrc) && /\.mobile-ui\.hud-collapsed \.hud-handle/.test(cssSrc) &&
+    /setHudCollapsed/.test(uiSrc) && /bindHudGesture/.test(uiSrc) &&
+    /landscape-mode[\s\S]*?start\.x - e\.clientX/.test(uiSrc) &&
+    /this\.setHudCollapsed\(true\)/.test(uiSrc) && /this\.setHudCollapsed\(false\)/.test(uiSrc),
+    'landscape HUD collapses on swipe up and reappears on swipe down or handle tap');
 
 // 9c. 程序化场景音乐与美术打磨契约
 const audioSandbox = { SR: {} };
@@ -880,7 +886,7 @@ assert(C.ROOM_TYPES && Object.keys(C.ROOM_TYPES).length === 3 &&
     /SR\.Platform && SR\.Platform\.clearSnapshot/.test(engineSrc),
     'engine records codex from config ids and uses platform for snapshots');
 const htmlSrc2 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-assert(/src\/meta\.js\?v=50/.test(htmlSrc2) && /src\/platform\.js\?v=50/.test(htmlSrc2) &&
+assert(/src\/meta\.js\?v=51/.test(htmlSrc2) && /src\/platform\.js\?v=51/.test(htmlSrc2) &&
     /id="metaBtn"/.test(htmlSrc2) && /id="dailySeedBtn"/.test(htmlSrc2) &&
     /id="copyResultBtn"/.test(htmlSrc2) && /id="shareCardBtn"/.test(htmlSrc2) &&
     /id="shareModal"/.test(htmlSrc2),

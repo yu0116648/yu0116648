@@ -57,6 +57,7 @@ window.SR = window.SR || {};
             this.refreshContinueBtn();
             this.bindGameControls();
             this.bindTouchControls();
+            this.bindHudGesture();
             this.showScreen('menu');
             this.refreshDailyHint();
             SR.SFX && SR.SFX.setMusicMode && SR.SFX.setMusicMode('menu');
@@ -111,6 +112,7 @@ window.SR = window.SR || {};
                 return;
             }
             this.landscapeRequested = true;
+            this.setHudCollapsed(false);
             const el = document.documentElement;
             const req = el.requestFullscreen || el.webkitRequestFullscreen;
             const ensureLandscape = () => {
@@ -186,6 +188,7 @@ window.SR = window.SR || {};
             this.landscapeRequested = false;
             this.landscapeMode = false;
             this.pseudoFullscreen = false;
+            this.setHudCollapsed(false);
             document.body.classList.remove('landscape-mode', 'pseudo-fullscreen');
             const exit = document.exitFullscreen || document.webkitExitFullscreen;
             if (exit && document.fullscreenElement) {
@@ -879,6 +882,64 @@ window.SR = window.SR || {};
             this.panelOpen = !this.panelOpen;
             $('game').querySelector('.game-layout').classList.toggle('panel-collapsed', !this.panelOpen);
             this.syncViewport();
+        }
+
+        /* 横屏顶部 HUD：上滑收起让出视野，下滑或点拉手再展开 */
+        setHudCollapsed(collapsed) {
+            document.body.classList.toggle('hud-collapsed', !!collapsed);
+            const handle = $('hudHandle');
+            if (handle) handle.textContent = collapsed ? '⌄ 下滑展开面板' : '⌃ 上滑隐藏面板';
+            this.syncViewport();
+        }
+
+        bindHudGesture() {
+            const hud = document.querySelector('.hud-top');
+            const handle = $('hudHandle');
+            const wrap = $('arena-wrap');
+            if (!hud || !handle || !wrap) return;
+            handle.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.setHudCollapsed(false);
+            });
+            const isLandscape = () => document.body.classList.contains('landscape-mode') ||
+                document.body.classList.contains('pseudo-fullscreen') ||
+                document.body.classList.contains('is-fullscreen');
+            const collapsed = () => document.body.classList.contains('hud-collapsed');
+            let start = null;
+            const begin = (e, zone) => {
+                if (!this.mobileUI || !isLandscape()) return;
+                start = { x: e.clientX, y: e.clientY, id: e.pointerId, zone: zone };
+            };
+            const finish = (e) => {
+                if (!start || e.pointerId !== start.id) return;
+                const rotated = document.body.classList.contains('landscape-mode');
+                // 软件旋转 90° 后，用户视角的「上/下」对应物理 x 的负/正方向
+                const up = rotated ? (start.x - e.clientX) : (start.y - e.clientY);
+                const cross = rotated ? Math.abs(e.clientY - start.y) : Math.abs(e.clientX - start.x);
+                const big = Math.abs(up) > 24 && Math.abs(up) > cross * 1.2;
+                if (big && up > 0 && !collapsed() && start.zone === 'hud') {
+                    this.setHudCollapsed(true);
+                } else if (big && up < 0 && collapsed()) {
+                    this.setHudCollapsed(false);
+                }
+                start = null;
+            };
+            hud.addEventListener('pointerdown', (e) => begin(e, 'hud'));
+            hud.addEventListener('pointerup', finish);
+            hud.addEventListener('pointercancel', () => { start = null; });
+            // 收起后在贴边拉手或画布边缘下滑即可重新展开，不干扰摇杆与瞄准
+            const edgeDistance = (rect, x, y, rotated) => rotated
+                ? Math.max(0, rect.right - x) : Math.max(0, y - rect.top);
+            const beginExpand = (e) => {
+                if (!collapsed() || !isLandscape()) return;
+                const rect = wrap.getBoundingClientRect();
+                if (edgeDistance(rect, e.clientX, e.clientY,
+                    document.body.classList.contains('landscape-mode')) <= 96) begin(e, 'edge');
+            };
+            wrap.addEventListener('pointerdown', beginExpand);
+            wrap.addEventListener('pointerup', finish);
+            wrap.addEventListener('pointercancel', () => { start = null; });
         }
 
         canvasToWorld(e) {
