@@ -1,9 +1,41 @@
-/* 二次元卡通角色 / 怪物 / Boss / 道具模型（AI 生成矢量绘制，无外部素材） */
+/* 二次元卡通角色 / 怪物 / Boss / 道具模型（矢量绘制 + 用户提供的贴纸怪物贴图） */
 window.SR = window.SR || {};
 (function (SR) {
     'use strict';
 
     const INK = '#251b3d';
+
+    // 贴图怪物模型：普通怪与精英怪使用不同的贴纸，未加载完成时回退到矢量绘制
+    const ART_KEYS = ['monster_slime', 'monster_cloud', 'monster_jelly', 'monster_ghost', 'monster_bee'];
+    const ENEMY_ART = {
+        slime: 'monster_slime', mini: 'monster_slime',
+        archer: 'monster_bee', charger: 'monster_cloud',
+    };
+    const ELITE_ART = {
+        slime: 'monster_jelly', mini: 'monster_jelly',
+        archer: 'monster_ghost', charger: 'monster_ghost',
+    };
+    const art = {};
+    let artRequested = false;
+    function loadArt() {
+        if (artRequested || typeof Image === 'undefined') return;
+        artRequested = true;
+        for (const key of ART_KEYS) {
+            const img = new Image();
+            img.onload = function () { art[key] = img; };
+            img.src = 'assets/' + key + '.png';
+        }
+    }
+    loadArt();
+    function drawStickerEnemy(ctx, e) {
+        const key = (e.isElite && ELITE_ART[e.type]) || ENEMY_ART[e.type];
+        const img = key && art[key];
+        if (!img || !img.width || !img.height) return false;
+        const w = e.radius * 2.35;
+        const h = w * (img.height / img.width);
+        ctx.drawImage(img, -w / 2, -h * 0.62, w, h);
+        return true;
+    }
 
     function rr(ctx, x, y, w, h, r) {
         ctx.beginPath();
@@ -382,6 +414,7 @@ window.SR = window.SR || {};
         const s = e.radius / 12;
         const lw = 1.55 * Math.max(0.75, s);
 
+        if (!drawStickerEnemy(ctx, e)) {
         if (e.type === 'slime' || e.type === 'mini') {
             // 独眼小恶魔：弯角 + 呆毛 + 发光大独眼 + 獠牙笑 + 恶魔尾巴
             devilTail(ctx, -9 * s, 6 * s, 0.72 * s, e.color, t);
@@ -451,6 +484,7 @@ window.SR = window.SR || {};
             ctx.save(); ctx.translate(0, -5.5 * s); ctx.scale(1.55 * s, 1.55 * s);
             animeEyes(ctx, 0, '#ff7043', 'angry'); ctx.restore();
             fangGrin(ctx, 0, 1.5 * s, 11 * s);
+        }
         }
 
         if (e.isElite) {
@@ -849,6 +883,7 @@ window.SR = window.SR || {};
         ctx.restore();
     }
 
+    SR.SpriteArt = { keys: ART_KEYS, enemyArt: ENEMY_ART, eliteArt: ELITE_ART, loaded: art };
     SR.Sprites = {
         drawPlayer: drawPlayer,
         drawEnemy: drawEnemy,

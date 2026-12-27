@@ -778,4 +778,19 @@ assert(/refreshContinueBtn/.test(uiSrc) && /continueSnapshot/.test(uiSrc) &&
 assert(/reactionFlash/.test(rendererSrc) && /drawBossTelegraph/.test(rendererSrc) &&
     /cursed/.test(spritesSrc), 'edge flash, telegraph outline and cursed chest visuals rendered');
 
-console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites / reaction-combo / boss-telegraph / dash-phasing / cursed-chest / pause-snapshot');
+// 9f. 用户贴纸怪物贴图资产与映射
+const assetsDir = path.join(__dirname, '..', 'assets');
+const artKeys = ['monster_slime', 'monster_cloud', 'monster_jelly', 'monster_ghost', 'monster_bee'];
+assert(artKeys.every(function (k) {
+    const f = path.join(assetsDir, k + '.png');
+    return fs.existsSync(f) && fs.statSync(f).size > 10000;
+}), '5 transparent sticker monster sprite assets present');
+assert(SR.SpriteArt && artKeys.every(function (k) { return SR.SpriteArt.keys.indexOf(k) >= 0; }) &&
+    ['slime', 'mini', 'archer', 'charger'].every(function (t) {
+        return !!SR.SpriteArt.enemyArt[t] && !!SR.SpriteArt.eliteArt[t];
+    }), 'all monster types and elite variants mapped to sticker art');
+assert(/drawStickerEnemy/.test(spritesSrc) && /assets\//.test(spritesSrc) &&
+    /if \(!drawStickerEnemy\(ctx, e\)\)/.test(spritesSrc),
+    'enemy renderer uses sticker textures with vector fallback');
+
+console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites / reaction-combo / boss-telegraph / dash-phasing / cursed-chest / pause-snapshot / sticker-monster-art');
