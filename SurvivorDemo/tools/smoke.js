@@ -604,9 +604,14 @@ assert(/id="landscapeExitBtn"/.test(htmlSrc) &&
 assert(/id="hudHandle"/.test(htmlSrc) && /\.mobile-ui\.hud-collapsed \.hud-top/.test(cssSrc) &&
     /translateY\(-108%\)/.test(cssSrc) && /\.mobile-ui\.hud-collapsed \.hud-handle/.test(cssSrc) &&
     /setHudCollapsed/.test(uiSrc) && /bindHudGesture/.test(uiSrc) &&
-    /landscape-mode[\s\S]*?start\.x - e\.clientX/.test(uiSrc) &&
+    /rotated\(\) \? \(start\.x - x\)/.test(uiSrc) &&
     /this\.setHudCollapsed\(true\)/.test(uiSrc) && /this\.setHudCollapsed\(false\)/.test(uiSrc),
     'landscape HUD collapses on swipe up and reappears on swipe down or handle tap');
+assert(/touch-action: none/.test(cssSrc) && /overscroll-behavior: none/.test(cssSrc) &&
+    /pointermove/.test(uiSrc) && /touchmove/.test(uiSrc) && /passive: false/.test(uiSrc) &&
+    /start\.handled = true/.test(uiSrc) && /nearEdge/.test(uiSrc) &&
+    /\.mobile-ui\.is-fullscreen #hudHandle/.test(cssSrc),
+    'HUD gesture uses pointer+touch dual channel with touch-action none, edge zone and live threshold');
 
 // 9c. 程序化场景音乐与美术打磨契约
 const audioSandbox = { SR: {} };
@@ -886,7 +891,7 @@ assert(C.ROOM_TYPES && Object.keys(C.ROOM_TYPES).length === 3 &&
     /SR\.Platform && SR\.Platform\.clearSnapshot/.test(engineSrc),
     'engine records codex from config ids and uses platform for snapshots');
 const htmlSrc2 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-assert(/src\/meta\.js\?v=51/.test(htmlSrc2) && /src\/platform\.js\?v=51/.test(htmlSrc2) &&
+assert(/src\/meta\.js\?v=52/.test(htmlSrc2) && /src\/platform\.js\?v=52/.test(htmlSrc2) &&
     /id="metaBtn"/.test(htmlSrc2) && /id="dailySeedBtn"/.test(htmlSrc2) &&
     /id="copyResultBtn"/.test(htmlSrc2) && /id="shareCardBtn"/.test(htmlSrc2) &&
     /id="shareModal"/.test(htmlSrc2),

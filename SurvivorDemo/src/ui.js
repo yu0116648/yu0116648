@@ -888,7 +888,7 @@ window.SR = window.SR || {};
         setHudCollapsed(collapsed) {
             document.body.classList.toggle('hud-collapsed', !!collapsed);
             const handle = $('hudHandle');
-            if (handle) handle.textContent = collapsed ? '⌄ 下滑展开面板' : '⌃ 上滑隐藏面板';
+            if (handle) handle.textContent = collapsed ? '⌄ 下滑展开面板' : '⌃ 上滑隐藏';
             this.syncViewport();
         }
 
@@ -897,49 +897,67 @@ window.SR = window.SR || {};
             const handle = $('hudHandle');
             const wrap = $('arena-wrap');
             if (!hud || !handle || !wrap) return;
-            handle.addEventListener('click', (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                this.setHudCollapsed(false);
-            });
             const isLandscape = () => document.body.classList.contains('landscape-mode') ||
                 document.body.classList.contains('pseudo-fullscreen') ||
                 document.body.classList.contains('is-fullscreen');
             const collapsed = () => document.body.classList.contains('hud-collapsed');
-            let start = null;
-            const begin = (e, zone) => {
-                if (!this.mobileUI || !isLandscape()) return;
-                start = { x: e.clientX, y: e.clientY, id: e.pointerId, zone: zone };
-            };
-            const finish = (e) => {
-                if (!start || e.pointerId !== start.id) return;
-                const rotated = document.body.classList.contains('landscape-mode');
-                // 软件旋转 90° 后，用户视角的「上/下」对应物理 x 的负/正方向
-                const up = rotated ? (start.x - e.clientX) : (start.y - e.clientY);
-                const cross = rotated ? Math.abs(e.clientY - start.y) : Math.abs(e.clientX - start.x);
-                const big = Math.abs(up) > 24 && Math.abs(up) > cross * 1.2;
-                if (big && up > 0 && !collapsed() && start.zone === 'hud') {
-                    this.setHudCollapsed(true);
-                } else if (big && up < 0 && collapsed()) {
-                    this.setHudCollapsed(false);
-                }
-                start = null;
-            };
-            hud.addEventListener('pointerdown', (e) => begin(e, 'hud'));
-            hud.addEventListener('pointerup', finish);
-            hud.addEventListener('pointercancel', () => { start = null; });
-            // 收起后在贴边拉手或画布边缘下滑即可重新展开，不干扰摇杆与瞄准
-            const edgeDistance = (rect, x, y, rotated) => rotated
+            const rotated = () => document.body.classList.contains('landscape-mode');
+            const edgeDistance = (rect, x, y) => rotated()
                 ? Math.max(0, rect.right - x) : Math.max(0, y - rect.top);
-            const beginExpand = (e) => {
-                if (!collapsed() || !isLandscape()) return;
-                const rect = wrap.getBoundingClientRect();
-                if (edgeDistance(rect, e.clientX, e.clientY,
-                    document.body.classList.contains('landscape-mode')) <= 96) begin(e, 'edge');
+            let start = null;
+            const begin = (x, y, id, target) => {
+                if (!this.mobileUI || !isLandscape()) return;
+                if (target && target.closest && target.closest('.joystick, .touch-actions')) return;
+                const onHud = hud.contains(target) || handle.contains(target);
+                const nearEdge = edgeDistance(wrap.getBoundingClientRect(), x, y) <= 110;
+                if (!onHud && !nearEdge) return;
+                start = { x: x, y: y, id: id, handled: false };
             };
-            wrap.addEventListener('pointerdown', beginExpand);
-            wrap.addEventListener('pointerup', finish);
-            wrap.addEventListener('pointercancel', () => { start = null; });
+            // 达到阈值立即触发，不等抬手：避免内嵌浏览器在触摸滚动时发 pointercancel 丢失手势
+            const progress = (x, y) => {
+                if (!start || start.handled) return;
+                // 软件旋转 90° 后，用户视角的「上/下」对应物理 x 的负/正方向
+                const up = rotated() ? (start.x - x) : (start.y - y);
+                const cross = rotated() ? Math.abs(y - start.y) : Math.abs(x - start.x);
+                if (Math.abs(up) <= 24 || Math.abs(up) <= cross * 1.2) return;
+                start.handled = true;
+                if (up > 0 && !collapsed()) this.setHudCollapsed(true);
+                else if (up < 0 && collapsed()) this.setHudCollapsed(false);
+            };
+            const end = () => { start = null; };
+            const pDown = (e) => begin(e.clientX, e.clientY, e.pointerId, e.target);
+            const pMove = (e) => progress(e.clientX, e.clientY);
+            const pUp = (e) => { progress(e.clientX, e.clientY); end(); };
+            const tStart = (e) => {
+                const t = e.touches[0];
+                if (t) begin(t.clientX, t.clientY, t.identifier, e.target);
+            };
+            const tMove = (e) => {
+                const t = e.touches[0];
+                if (!t || !start) return;
+                progress(t.clientX, t.clientY);
+                if (start && start.handled && e.cancelable) e.preventDefault();
+            };
+            const tEnd = (e) => {
+                const t = e.changedTouches && e.changedTouches[0];
+                if (t) progress(t.clientX, t.clientY);
+                end();
+            };
+            [hud, wrap].forEach((el) => {
+                el.addEventListener('pointerdown', pDown);
+                el.addEventListener('pointermove', pMove);
+                el.addEventListener('pointerup', pUp);
+                el.addEventListener('pointercancel', end);
+                el.addEventListener('touchstart', tStart, { passive: true });
+                el.addEventListener('touchmove', tMove, { passive: false });
+                el.addEventListener('touchend', tEnd, { passive: true });
+                el.addEventListener('touchcancel', end, { passive: true });
+            });
+            handle.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.setHudCollapsed(!collapsed());
+            });
         }
 
         canvasToWorld(e) {

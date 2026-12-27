@@ -753,21 +753,29 @@ kbd {
     padding: 6px 10px 14px;
 }
 /* 横屏 HUD 手势收起：向上滑出视野，画布不再被顶部框框遮挡 */
-.mobile-ui .hud-top { transition: transform 0.22s ease, opacity 0.22s ease; }
+.mobile-ui .hud-top {
+    transition: transform 0.22s ease, opacity 0.22s ease;
+    touch-action: none;
+}
 .mobile-ui.hud-collapsed .hud-top {
     transform: translateY(-108%);
     opacity: 0; pointer-events: none;
 }
+.mobile-ui.pseudo-fullscreen #arena-wrap,
+.mobile-ui.landscape-mode #arena-wrap { overscroll-behavior: none; }
 .hud-handle {
     display: none; position: absolute; z-index: 12;
     top: 0; left: 50%; transform: translateX(-50%);
-    padding: 5px 14px; border-radius: 0 0 12px 12px;
+    padding: 3px 10px; border-radius: 0 0 10px 10px;
     border: 1.5px solid var(--border); border-top: 0;
     background: rgba(255, 253, 249, 0.92);
-    color: var(--ink); font: 800 11px/1.2 inherit;
+    color: var(--ink); font: 800 10px/1.2 inherit;
     cursor: pointer; touch-action: none; pointer-events: auto;
 }
-.mobile-ui.hud-collapsed .hud-handle { display: inline-flex; align-items: center; justify-content: center; }
+.mobile-ui.landscape-mode #hudHandle,
+.mobile-ui.pseudo-fullscreen #hudHandle,
+.mobile-ui.is-fullscreen #hudHandle { display: inline-flex; align-items: center; justify-content: center; }
+.mobile-ui.hud-collapsed .hud-handle { padding: 6px 14px; font-size: 11px; }
 /* 常驻物理屏幕角落的退出按钮，不随软件旋转，任何机型都点得到 */
 #landscapeExitBtn { display: none; }
 .mobile-ui.landscape-mode #landscapeExitBtn,
