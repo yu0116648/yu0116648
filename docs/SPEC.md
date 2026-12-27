@@ -105,3 +105,13 @@ QTest 覆盖：同种子确定性、不同种子差异性、边界恒墙、单�
 2. **每日种子与分享卡片**：`dailyKey(date)` 按本地日期产出 `D-YYYYMMDD`，`daily[dateKey]` 同日取最好、跨日隔离，结算页显示「今日最佳」；复制战绩纯文本优先 `navigator.clipboard.writeText`、降级隐藏 textarea + `execCommand('copy')`；分享图由离屏 Canvas 自绘 900×1200 竖版（粗深色描边 + 赛璐璐色块 + 星轨纹样 + 角色立绘，无外部字体/图片），弹窗预览、下载 PNG、`ClipboardItem` 可用时才显示复制图片。
 3. **Steam 平台适配层 `src/platform.js`（`SR.Platform`）**：统一 `init / unlockAchievement / setStat / saveSnapshot / loadSnapshot / clearSnapshot`，web adapter 转发 `SR.Meta` 与 `SR.Game`；预留 `window.Steamworks = { available: true, adapter }` 接入点，只替换 adapter 不改 engine/ui；engine/ui 的成就解锁、统计累加与快照调用统一走 `SR.Platform`，图鉴直连 `SR.Meta.recordCodex`。
 
+## 精细化性能优化与反馈节流契约（第四批）
+
+1. **敌人分离空间哈希**：`engine.js updateEnemies` 每帧以 80px 格宽（`Game.SEPARATION_CELL`）构建 `Map<cellKey, enemies[]>`，仅遍历自身及周围 3×3 格；分离力度 45、`minD=(e.radius+o.radius)*0.75` 与跳过条件不变；不消耗 rng，同种子首领抽取、任务、卡牌、地图结果与快照随机序列不变。
+2. **渲染视口剔除与环境粒子去阴影**：`renderer.inView(x,y,r,pad)` 以 `camX/camY/viewW/viewH` 加 60px 边距剔除屏幕外敌人（光环精英按光环半径判定）、弹幕、经验球与飘字，Boss 与玩家始终绘制；`drawAmbient` 保留 80 个粒子的数量 / 颜色 / 上升飘落方向，去掉逐粒阴影模糊改半透明外圈双层圆，frost 冰晶不再逐粒 `save/translate/rotate/restore`。
+3. **静态房间缓存**：`drawRoom` 按 `theme.id` 把渐变 + 320 石斑 + 砖线缓存到离屏 Canvas，换主题或换房才重建；四角法阵呼吸仍每帧绘制。
+4. **战斗反馈节流**：`sfxReactionCd=0.08` 秒在 `updateEffects` 递减，范围连锁反应只播一次 `SR.SFX.reaction(pitch)`；`reactionComboCd=0.18` 秒（`Game.REACTION_COMBO_CD`）全局限制连击计数，防一次群体过载同帧灌水，反应伤害、连击窗口与每次飘字不变。
+5. **切后台自动暂停**：`ui.js` 监听 `document.visibilitychange`，`document.hidden` 且 `game.phase==='playing'` 且未暂停时复用现有 `paused` 与 `syncPanels()` 暂停，并调用 `clearInput()`；回到页面需玩家手动继续，不新增暂停状态。
+6. **轻量顺手项**：`forEachTarget(fn)` 替代 `allTargets()` 的 `concat` 分配并支持回调返回 `false` 提前退出；`syncHUD` 对 `hudBuildTags.innerHTML` 做字符串脏检查，`main.js` 保留 `hudAccumulator` 且暂停时跳过 HUD 刷新；`addFx()` 限制 `fx` 数组上限 180（超出移除最旧）；`updateProjectiles` 对飞出 2400×1600 房间边界的弹幕直接置 `life=0`（回旋镖返回玩家除外）。
+7. **版本号**：`index.html` 全部静态资源统一 `?v=48`，`tools/smoke.js` 新增 9h 段断言覆盖以上全部条目。
+

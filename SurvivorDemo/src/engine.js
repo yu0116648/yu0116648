@@ -7,6 +7,10 @@ window.SR = window.SR || {};
     const SNAPSHOT_KEY = 'sr_starlight_corridor_snapshot';
     const SNAPSHOT_VERSION = 1;
     const SNAPSHOT_SKIP = { rng: 1, onChange: 1, character: 1, theme: 1, map: 1, input: 1 };
+    const SEPARATION_CELL = 80;      // 敌人分离空间哈希格宽（px）
+    const SFX_REACTION_CD = 0.08;    // 范围连锁反应音效节流（秒）
+    const REACTION_COMBO_CD = 0.18;  // 群体 AOE 反应连击冷却（秒），防止同帧灌水
+    const FX_LIMIT = 180;            // 视觉特效上限，超出丢弃最旧
     const clamp = function (v, lo, hi) { return Math.max(lo, Math.min(hi, v)); };
     const dist = function (a, b) { return Math.hypot(a.x - b.x, a.y - b.y); };
     // 局外记录统一入口：图鉴走 SR.Meta，成就 / 统计 / 快照走 SR.Platform（零数值影响）
@@ -109,6 +113,8 @@ window.SR = window.SR || {};
             this.curseWaveMult = 1;         // 诅咒期间刷怪目标数倍率
             this.reactionCombo = 0;         // 元素反应连击数
             this.reactionComboTimer = 0;    // 连击倒计时（3.5 秒无新反应归零）
+            this.reactionComboCd = 0;       // 连击计数冷却，防同帧群体反应灌水
+            this.sfxReactionCd = 0;         // 反应音效节流，防连锁叠音
             this.reactionFlash = 0;         // 连击屏幕边缘高光剩余时长
             this.zoneDamageTimer = 0;
             this.inBossZone = false;
@@ -620,7 +626,7 @@ window.SR = window.SR || {};
                 b.chargeTimer = 0.55;
                 b.chargeVx = Math.cos(base) * 480;
                 b.chargeVy = Math.sin(base) * 480;
-                this.fx.push({ type: 'ring', x: b.x, y: b.y, r: b.radius * 2,
+                this.addFx({ type: 'ring', x: b.x, y: b.y, r: b.radius * 2,
                     color: t.color, life: 0.3, maxLife: 0.3 });
                 this.addFloat(b.x, b.y - b.radius - 16, '蓄力冲撞', t.color);
             } else if (pattern === 'summon') {
@@ -643,7 +649,7 @@ window.SR = window.SR || {};
                     b.shield + Math.round(b.maxHp * 0.18));
                 b.maxShield = Math.max(b.maxShield, b.shield);
                 b.brokenTimer = 0;
-                this.fx.push({ type: 'ring', x: b.x, y: b.y, r: b.radius * 2.5,
+                this.addFx({ type: 'ring', x: b.x, y: b.y, r: b.radius * 2.5,
                     color: '#5cc8ff', life: 0.4, maxLife: 0.4 });
                 this.addFloat(b.x, b.y - b.radius - 16, '护盾加固', '#5cc8ff');
             }
@@ -656,14 +662,14 @@ window.SR = window.SR || {};
                     h.r += h.speed * dt;
                     if (h.friendly) {
                         h.hitSet = h.hitSet || [];
-                        for (const e of this.allTargets()) {
-                            if (h.hitSet.indexOf(e) >= 0) continue;
+                        this.forEachTarget((e) => {
+                            if (h.hitSet.indexOf(e) >= 0) return;
                             const d = dist(e, h);
                             if (d <= h.r && d >= Math.max(0, h.r - 45)) {
                                 h.hitSet.push(e);
                                 this.damageEnemy(e, h.damage, h.source, null, false);
                             }
-                        }
+                        });
                     } else if (!h.hit && dist(p, h) <= h.r && dist(p, h) >= Math.max(0, h.r - 45)) {
                         h.hit = true;
                         this.applyDamageToPlayer(h.damage, h.source);
@@ -673,13 +679,13 @@ window.SR = window.SR || {};
                     h.tick -= dt;
                     if (h.tick <= 0) {
                         h.tick = 0.45;
-                        for (const e of this.allTargets()) {
+                        this.forEachTarget((e) => {
                             if (dist(e, h) <= h.r + e.radius) {
                                 const hit = this.computeHitDamage(false, e);
                                 this.damageEnemy(e, hit.value * (h.damageMult || 0.45),
                                     '日冕灼场', h.element, hit.crit);
                             }
-                        }
+                        });
                     }
                 }
             }
@@ -923,8 +929,13 @@ window.SR = window.SR || {};
             return best;
         }
 
-        allTargets() {
-            return this.boss && this.boss.hp > 0 ? this.enemies.concat([this.boss]) : this.enemies;
+        /* 遍历敌人 + 存活 Boss，不分配临时 concat 数组；回调返回 false 可提前停止 */
+        forEachTarget(fn) {
+            for (let i = 0; i < this.enemies.length; ++i) {
+                const e = this.enemies[i];
+                if (e.hp > 0 && fn(e) === false) return;
+            }
+            if (this.boss && this.boss.hp > 0) fn(this.boss);
         }
 
         updatePlayer(dt) {
@@ -1056,11 +1067,11 @@ window.SR = window.SR || {};
                 const radius = this.stats.attackRange * (0.62 + Math.min(0.18, lv * 0.007));
                 for (let s = 0; s <= extraSwings; ++s) {
                     const a = angle + s * 0.18;
-                    this.fx.push({ type: 'arc', x: p.x, y: p.y, r: radius + s * 8, angle: a,
+                    this.addFx({ type: 'arc', x: p.x, y: p.y, r: radius + s * 8, angle: a,
                         color: '#b8dcff', life: 0.28 + s * 0.06, maxLife: 0.28 + s * 0.06 });
                 }
                 let hits = 0;
-                for (const e of this.allTargets()) {
+                this.forEachTarget((e) => {
                     let inCone = true;
                     if (directed) {
                         const ea = Math.atan2(e.y - p.y, e.x - p.x);
@@ -1072,9 +1083,9 @@ window.SR = window.SR || {};
                         if (extraSwings) total += extraSwings * C.progression.greatswordExtraDamageMult;
                         this.damageEnemy(e, hit.value * total, '奥术阔剑', element, hit.crit);
                         hits++;
-                        if (hits >= 3 + Math.floor(lv / 6)) break;
+                        if (hits >= 3 + Math.floor(lv / 6)) return false;
                     }
-                }
+                });
                 if (this.signatureChoice === 'greatsword_shock' && surge > 1) {
                     this.hazards.push({ type: 'shockwave', x: p.x, y: p.y, r: 20,
                         maxR: radius * 1.5, speed: 420, hit: false, friendly: true,
@@ -1085,14 +1096,14 @@ window.SR = window.SR || {};
             } else if (weaponId === 'sun_pulse') {
                 const radius = this.stats.attackRange * (0.56 + Math.min(0.16, lv * 0.006));
                 const elementHit = this.computeHitDamage(isSignature, null);
-                this.fx.push({ type: 'ring', x: p.x, y: p.y, r: radius, color: '#ffbe4f',
+                this.addFx({ type: 'ring', x: p.x, y: p.y, r: radius, color: '#ffbe4f',
                     life: 0.35, maxLife: 0.35 });
-                for (const e of this.allTargets()) {
+                this.forEachTarget((e) => {
                     if (dist(p, e) <= radius + e.radius) {
                         const hit = this.computeHitDamage(isSignature, e);
                         this.damageEnemy(e, hit.value * 1.35, '太阳脉冲', element, hit.crit);
                     }
-                }
+                });
                 if (this.signatureChoice === 'sun_field') {
                     this.hazards.push({ type: 'sun_field', x: p.x, y: p.y, r: radius,
                         timeLeft: 4, tick: 0, element: element, damageMult: 0.45 });
@@ -1122,16 +1133,16 @@ window.SR = window.SR || {};
                     '基础魔弹', 7, { homing: false, signature: false });
             } else {
                 const radius = this.stats.attackRange * 0.62;
-                this.fx.push({ type: 'arc', x: p.x, y: p.y, r: radius, angle: angle,
+                this.addFx({ type: 'arc', x: p.x, y: p.y, r: radius, angle: angle,
                     color: '#e6ecf8', life: 0.22, maxLife: 0.22 });
-                for (const e of this.allTargets()) {
+                this.forEachTarget((e) => {
                     const ea = Math.atan2(e.y - p.y, e.x - p.x);
                     let diff = Math.abs(Math.atan2(Math.sin(ea - angle), Math.cos(ea - angle)));
                     if (diff <= 1.05 && dist(p, e) <= radius + e.radius) {
                         const hit = this.computeHitDamage(false, e);
                         this.damageEnemy(e, hit.value, '铁制长剑', element, hit.crit);
                     }
-                }
+                });
             }
             SR.SFX && SR.SFX.hit && SR.SFX.hit();
         }
@@ -1164,13 +1175,13 @@ window.SR = window.SR || {};
         }
 
         blastArea(x, y, radius, damage, element, crit, source, color) {
-            this.fx.push({ type: 'ring', x: x, y: y, r: radius, color: color || '#b57cff',
+            this.addFx({ type: 'ring', x: x, y: y, r: radius, color: color || '#b57cff',
                 life: 0.34, maxLife: 0.34 });
-            for (const e of this.allTargets()) {
+            this.forEachTarget((e) => {
                 if (Math.hypot(e.x - x, e.y - y) <= radius + e.radius) {
                     this.damageEnemy(e, damage, source, element, crit);
                 }
-            }
+            });
         }
 
         updatePendingBlasts(dt) {
@@ -1264,6 +1275,15 @@ window.SR = window.SR || {};
             const auraElites = this.enemies.filter(function (e) {
                 return e.hp > 0 && e.isElite && e.affix === '光环';
             });
+            // 80px 空间哈希：同类分离只检查自身及周围 3×3 格，避免 O(n²)
+            const grid = new Map();
+            for (const e of this.enemies) {
+                if (e.hp <= 0) continue;
+                const key = Math.floor(e.x / SEPARATION_CELL) * 4096 + Math.floor(e.y / SEPARATION_CELL);
+                let bucket = grid.get(key);
+                if (!bucket) { bucket = []; grid.set(key, bucket); }
+                bucket.push(e);
+            }
             for (const e of this.enemies) {
                 if (e.hp <= 0) continue;
                 e.hitFlash = Math.max(0, e.hitFlash - dt);
@@ -1308,17 +1328,24 @@ window.SR = window.SR || {};
                         }
                     }
                 }
-                // 同类轻微分离，避免完全重叠
-                for (let j = 0; j < this.enemies.length; ++j) {
-                    const o = this.enemies[j];
-                    if (o === e || o.hp <= 0) continue;
-                    const dx = e.x - o.x;
-                    const dy = e.y - o.y;
-                    const dd = Math.hypot(dx, dy);
-                    const minD = (e.radius + o.radius) * 0.75;
-                    if (dd > 0.001 && dd < minD) {
-                        vx += (dx / dd) * 45;
-                        vy += (dy / dd) * 45;
+                // 同类轻微分离，仅遍历 3×3 相邻格（格宽 80px > 最大 minD）
+                const gx = Math.floor(e.x / SEPARATION_CELL);
+                const gy = Math.floor(e.y / SEPARATION_CELL);
+                for (let ox = gx - 1; ox <= gx + 1; ++ox) {
+                    for (let oy = gy - 1; oy <= gy + 1; ++oy) {
+                        const bucket = grid.get(ox * 4096 + oy);
+                        if (!bucket) continue;
+                        for (const o of bucket) {
+                            if (o === e || o.hp <= 0) continue;
+                            const dx = e.x - o.x;
+                            const dy = e.y - o.y;
+                            const dd = Math.hypot(dx, dy);
+                            const minD = (e.radius + o.radius) * 0.75;
+                            if (dd > 0.001 && dd < minD) {
+                                vx += (dx / dd) * 45;
+                                vy += (dy / dd) * 45;
+                            }
+                        }
                     }
                 }
                 e.x += vx * dt;
@@ -1389,10 +1416,16 @@ window.SR = window.SR || {};
                 }
                 b.x += b.vx * dt;
                 b.y += b.vy * dt;
+                // 弹幕出界即失效，不再参与后续碰撞循环（回旋镖需返回玩家，例外）
+                if (!b.boomerang && (b.x < 0 || b.x > C.canvas.roomWidth ||
+                    b.y < 0 || b.y > C.canvas.roomHeight)) {
+                    b.life = 0;
+                    continue;
+                }
 
                 if (b.friendly) {
-                    for (const e of this.allTargets()) {
-                        if (b.hitSet.indexOf(e) >= 0) continue;
+                    this.forEachTarget((e) => {
+                        if (b.hitSet.indexOf(e) >= 0) return;
                         if (Math.hypot(b.x - e.x, b.y - e.y) <= b.radius + e.radius) {
                             b.hitSet.push(e);
                             this.damageEnemy(e, b.damage, b.source, b.element, b.crit);
@@ -1402,9 +1435,10 @@ window.SR = window.SR || {};
                                     e.status.acidStacks + 1);
                             }
                             if (b.pierce > 0) { b.pierce--; }
-                            else if (!b.boomerang) { b.life = 0; break; }
+                            else if (!b.boomerang) { b.life = 0; return false; }
                         }
-                    }
+                    });
+                    if (b.life <= 0) continue;
                 } else if (Math.hypot(b.x - p.x, b.y - p.y) <= b.radius + p.radius) {
                     this.applyDamageToPlayer(b.damage, '敌方弹幕');
                     b.life = 0;
@@ -1447,27 +1481,34 @@ window.SR = window.SR || {};
                 enemy.status.ice = 0;
                 return; // 冲突不计入连击
             }
-            this.reactionCombo++;
-            this.reactionComboTimer = C.elements.comboWindow;
-            this.reactionFlash = C.elements.comboFlash;
-            this.statsRuntime.maxReactionCombo = Math.max(
-                this.statsRuntime.maxReactionCombo || 0, this.reactionCombo);
             metaStat('reactions', 1);
-            if (this.reactionCombo >= 10) this.unlockMetaAchievement('combo_10');
+            // 群体 AOE 同帧连锁时按全局冷却计一次连击，防止瞬间灌水 ×20
+            if (!this.reactionComboCd || this.reactionComboCd <= 0) {
+                this.reactionCombo++;
+                this.reactionComboCd = REACTION_COMBO_CD;
+                this.reactionComboTimer = C.elements.comboWindow;
+                this.reactionFlash = C.elements.comboFlash;
+                this.statsRuntime.maxReactionCombo = Math.max(
+                    this.statsRuntime.maxReactionCombo || 0, this.reactionCombo);
+                if (this.reactionCombo >= 10) this.unlockMetaAchievement('combo_10');
+            }
             this.addFloat(enemy.x, enemy.y - enemy.radius - 26,
                 '反应 ×' + this.reactionCombo + ' · ' + SR.REACTIONS[key].name,
                 C.elements.colors[b] || C.elements.colors[a] || '#ffd54f');
             const pitch = Math.min(1.5, 1 + this.reactionCombo * 0.06);
-            SR.SFX && SR.SFX.reaction && SR.SFX.reaction(pitch);
+            if (!this.sfxReactionCd || this.sfxReactionCd <= 0) {
+                SR.SFX && SR.SFX.reaction && SR.SFX.reaction(pitch);
+                this.sfxReactionCd = SFX_REACTION_CD;
+            }
             if (key === 'overload' || key === 'shock_spread') {
-                this.fx.push({ type: 'ring', x: enemy.x, y: enemy.y, r: 95,
+                this.addFx({ type: 'ring', x: enemy.x, y: enemy.y, r: 95,
                     color: C.elements.colors.lightning, life: 0.35, maxLife: 0.35 });
-                for (const other of this.allTargets()) {
+                this.forEachTarget((other) => {
                     if (dist(enemy, other) <= 95) {
                         this.damageEnemy(other, SR.normalDamageOf(this.stats) * 0.55,
                             SR.REACTIONS[key].name, null, false, true);
                     }
-                }
+                });
             } else if (key === 'corrosive_burn') {
                 enemy.status.fire = C.elements.duration * 1.5;
                 this.damageEnemy(enemy, SR.normalDamageOf(this.stats) * 0.4,
@@ -1595,7 +1636,7 @@ window.SR = window.SR || {};
         killEnemy(enemy, source) {
             this.statsRuntime.kills++;
             metaStat('totalKills', 1);
-            this.fx.push({ type: 'ring', x: enemy.x, y: enemy.y, r: enemy.radius * 2.4,
+            this.addFx({ type: 'ring', x: enemy.x, y: enemy.y, r: enemy.radius * 2.4,
                 color: enemy.color, life: 0.25, maxLife: 0.25 });
             const orbXp = Math.round(enemy.xp);
             if (this.stats.magnet > 0) {
@@ -1916,6 +1957,8 @@ window.SR = window.SR || {};
 
         updateEffects(dt) {
             this.sfxCritCd = Math.max(0, (this.sfxCritCd || 0) - dt);
+            this.sfxReactionCd = Math.max(0, (this.sfxReactionCd || 0) - dt);
+            this.reactionComboCd = Math.max(0, (this.reactionComboCd || 0) - dt);
             this.reactionFlash = Math.max(0, (this.reactionFlash || 0) - dt);
             for (const f of this.floats) {
                 f.life -= dt;
@@ -1954,6 +1997,11 @@ window.SR = window.SR || {};
         addFloat(x, y, text, color) {
             if (this.floats.length > 120) this.floats.shift();
             this.floats.push({ x: x, y: y, text: String(text), color: color || '#ffffff', life: 0.9, maxLife: 0.9 });
+        }
+
+        addFx(fx) {
+            if (this.fx.length >= FX_LIMIT) this.fx.shift();
+            this.fx.push(fx);
         }
 
         setBanner(text, duration) {
@@ -2075,6 +2123,10 @@ window.SR = window.SR || {};
 
     Game.SNAPSHOT_KEY = SNAPSHOT_KEY;
     Game.SNAPSHOT_VERSION = SNAPSHOT_VERSION;
+    Game.SEPARATION_CELL = SEPARATION_CELL;
+    Game.SFX_REACTION_CD = SFX_REACTION_CD;
+    Game.REACTION_COMBO_CD = REACTION_COMBO_CD;
+    Game.FX_LIMIT = FX_LIMIT;
     Game.isValidSnapshot = function (data) {
         return !!(data && data.version === SNAPSHOT_VERSION &&
             typeof data.seedText === 'string' && typeof data.rngState === 'number' &&

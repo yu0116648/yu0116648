@@ -665,6 +665,7 @@ rxTarget.status.reactionCD = 0;
 rx.triggerReaction('fire', 'ice', rxTarget);
 assert(rx.statsRuntime.conflicts === 1 && rx.reactionCombo === 1,
     'fire+ice conflict does not count toward combo');
+rx.updateEffects(SR.Game.REACTION_COMBO_CD + 0.02); // 模拟两次独立操作间经过连击冷却
 rxTarget.status.reactionCD = 0;
 rx.triggerReaction('ice', 'lightning', rxTarget);
 assert(rx.reactionCombo === 2 && rx.statsRuntime.maxReactionCombo === 2,
@@ -871,10 +872,116 @@ assert(C.ROOM_TYPES && Object.keys(C.ROOM_TYPES).length === 3 &&
     /SR\.Platform && SR\.Platform\.clearSnapshot/.test(engineSrc),
     'engine records codex from config ids and uses platform for snapshots');
 const htmlSrc2 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-assert(/src\/meta\.js\?v=47/.test(htmlSrc2) && /src\/platform\.js\?v=47/.test(htmlSrc2) &&
+assert(/src\/meta\.js\?v=48/.test(htmlSrc2) && /src\/platform\.js\?v=48/.test(htmlSrc2) &&
     /id="metaBtn"/.test(htmlSrc2) && /id="dailySeedBtn"/.test(htmlSrc2) &&
     /id="copyResultBtn"/.test(htmlSrc2) && /id="shareCardBtn"/.test(htmlSrc2) &&
     /id="shareModal"/.test(htmlSrc2),
-    'meta/platform scripts and UI entries wired with v=47');
+    'meta/platform scripts and UI entries wired with v=48');
 
-console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites / reaction-combo / boss-telegraph / dash-phasing / cursed-chest / pause-snapshot / sticker-monster-art / meta-codex-achievements / daily-seed / share-card / platform-adapter');
+// 9h. 第四批：精细化性能优化、战斗反馈节流与切后台自动暂停
+assert(SR.Game.SEPARATION_CELL === 80 && SR.Game.SFX_REACTION_CD === 0.08 &&
+    SR.Game.REACTION_COMBO_CD >= 0.15 && SR.Game.REACTION_COMBO_CD <= 0.2 &&
+    SR.Game.FX_LIMIT >= 150 && SR.Game.FX_LIMIT <= 200,
+    'spatial hash cell, sfx/combo cooldowns and fx cap configured');
+assert(/const grid = new Map\(\)/.test(engineSrc) &&
+    /SEPARATION_CELL/.test(engineSrc) &&
+    !/for \(let j = 0; j < this\.enemies\.length; \+\+j\)/.test(engineSrc),
+    'enemy separation uses 80px spatial hash instead of O(n^2) scan');
+const crowd = new SR.Game({ seed: 'spatial-hash', characterId: 'reginald', themeId: 'hall' });
+crowd.obstacles = [];
+crowd.player.x = 1200; crowd.player.y = 800;
+for (let i = 0; i < 120; ++i) {
+    const e = crowd.spawnEnemy('slime', {
+        x: 600 + (i % 12) * 40, y: 400 + Math.floor(i / 12) * 40,
+    });
+    e.speed = 0;
+}
+crowd.updateEnemies(0.016);
+assert(crowd.enemies.length === 120 && crowd.enemies.every(function (e) {
+    return Number.isFinite(e.x) && Number.isFinite(e.y) &&
+        e.x >= 0 && e.x <= C.canvas.roomWidth && e.y >= 0 && e.y <= C.canvas.roomHeight;
+}), 'spatial hash separation keeps all 120 enemies finite and inside room');
+assert(/forEachTarget\(fn\)/.test(engineSrc) && !/allTargets/.test(engineSrc) &&
+    !/concat\(\[this\.boss\]\)/.test(engineSrc),
+    'target iteration no longer allocates concat arrays');
+assert(/inView\(x, y, r, pad\)/.test(rendererSrc) &&
+    /if \(!this\.inView\(e\.x, e\.y, reach, 60\)\) continue/.test(rendererSrc) &&
+    /if \(!this\.inView\(b\.x, b\.y, 28, 60\)\) continue/.test(rendererSrc) &&
+    /if \(!this\.inView\(g\.x, g\.y, 16, 40\)\) continue/.test(rendererSrc),
+    'viewport culling applied to enemies, projectiles and pickups');
+const ambientBody = rendererSrc.slice(rendererSrc.indexOf('        drawAmbient(ctx, game) {'),
+    rendererSrc.indexOf('        drawZone(ctx, game) {'));
+assert(!/shadowBlur/.test(ambientBody) && /alpha \* 0\.28/.test(ambientBody) &&
+    !/ctx\.rotate/.test(ambientBody), 'ambient particles use soft halo circles without shadowBlur');
+assert(/roomCacheKey/.test(rendererSrc) && /createElement\('canvas'\)/.test(rendererSrc) &&
+    /drawImage\(this\.roomCacheCanvas/.test(rendererSrc) &&
+    /roomCacheKey !== th\.id/.test(rendererSrc),
+    'static room layer cached offscreen by theme id');
+
+const throttle = new SR.Game({ seed: 'feedback-throttle', characterId: 'reginald', themeId: 'hall' });
+const realSfx = SR.SFX;
+let reactionSfxCalls = 0;
+SR.SFX = { reaction: function () { reactionSfxCalls++; } };
+const trio = ['a', 'b', 'c'].map(function (k, i) {
+    const e = throttle.spawnEnemy('slime', { x: throttle.player.x + 120 + i * 40, y: throttle.player.y });
+    e.status.reactionCD = 0;
+    return e;
+});
+trio.forEach(function (e) { throttle.triggerReaction('fire', 'lightning', e); });
+assert(reactionSfxCalls === 1 && throttle.reactionCombo === 1 &&
+    throttle.floats.filter(function (f) { return f.text.indexOf('反应 ×') >= 0; }).length === 3,
+    'simultaneous AOE reactions throttle SFX and combo while keeping every float');
+throttle.updateEffects(0.1); // sfxReactionCd 归零，reactionComboCd 仍剩 0.08
+assert(throttle.sfxReactionCd === 0 && throttle.reactionComboCd > 0, 'sfx cooldown clears before combo cooldown');
+trio[0].status.reactionCD = 0;
+throttle.triggerReaction('fire', 'lightning', trio[0]);
+assert(throttle.reactionCombo === 1, 'combo does not inflate inside global combo cooldown');
+throttle.updateEffects(0.1); // reactionComboCd 归零
+trio[1].status.reactionCD = 0;
+throttle.triggerReaction('fire', 'lightning', trio[1]);
+assert(throttle.reactionCombo === 2, 'combo advances after cooldown ends');
+SR.SFX = realSfx;
+
+const fxCap = new SR.Game({ seed: 'fx-cap', characterId: 'reginald', themeId: 'hall' });
+for (let i = 0; i < SR.Game.FX_LIMIT + 40; ++i) fxCap.addFx({ id: i, life: 1, maxLife: 1 });
+assert(fxCap.fx.length === SR.Game.FX_LIMIT && fxCap.fx[0].id === 40,
+    'fx array capped by shifting oldest entries');
+const outProj = new SR.Game({ seed: 'out-of-bounds', characterId: 'reginald', themeId: 'hall' });
+outProj.projectiles.push({ x: C.canvas.roomWidth + 60, y: 400, vx: 100, vy: 0,
+    radius: 6, life: 2, friendly: true, damage: 10, source: '测试', hitSet: [], pierce: 0 });
+outProj.updateProjectiles(0.016);
+assert(outProj.projectiles.length === 0, 'projectile outside room is culled before collision');
+assert(/lastBuildTagsHtml/.test(uiSrc) && /tagsHtml !== this\.lastBuildTagsHtml/.test(uiSrc),
+    'HUD build tags only rewrite DOM on string change');
+const mainSrc = fs.readFileSync(path.join(src, 'main.js'), 'utf8');
+assert(/hudAccumulator/.test(mainSrc) && /if \(!app\.game\.paused\) app\.syncHUD\(\)/.test(mainSrc),
+    'main loop keeps hudAccumulator but skips HUD refresh while paused');
+assert(/visibilitychange/.test(uiSrc) && /document\.hidden/.test(uiSrc) &&
+    /g\.paused = true/.test(uiSrc) && /this\.clearInput\(\)/.test(uiSrc),
+    'visibilitychange pauses via existing paused state and clears input');
+const visMatch = /document\.addEventListener\('visibilitychange', \(\) => \{([\s\S]*?)\n            \}\);/.exec(uiSrc);
+assert(!!visMatch, 'visibilitychange listener body extractable for runtime check');
+let visClears = 0, visSyncs = 0;
+const visApp = {
+    game: { paused: false, phase: 'playing' },
+    clearInput: function () { visClears++; },
+    syncPanels: function () { visSyncs++; },
+};
+const visDoc = { hidden: true };
+// 以 stub document 实际执行 ui.js 中的 visibilitychange 回调
+// eslint-disable-next-line no-new-func
+const visHandler = new Function('document', 'return function () { return () => {' +
+    visMatch[1] + '}; };')(visDoc).call(visApp);
+visHandler();
+assert(visApp.game.paused === true && visClears === 1 && visSyncs === 1,
+    'hidden tab pauses via paused flag, shows pause panel and clears input');
+visDoc.hidden = false;
+visHandler();
+assert(visApp.game.paused === true && visClears === 1 && visSyncs === 1,
+    'returning to visible tab does not auto-resume');
+visApp.game.paused = true;
+visDoc.hidden = true;
+visHandler();
+assert(visClears === 2 && visSyncs === 1, 'clearInput still runs when already paused without double pause');
+
+console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites / reaction-combo / boss-telegraph / dash-phasing / cursed-chest / pause-snapshot / sticker-monster-art / meta-codex-achievements / daily-seed / share-card / platform-adapter / spatial-hash / viewport-culling / ambient-halo / feedback-throttle / visibility-pause / room-cache / zero-alloc-targets / hud-dirty-check / fx-cap / projectile-cull');

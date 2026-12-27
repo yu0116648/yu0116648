@@ -17,7 +17,7 @@
                 hudAccumulator += dt;
                 if (hudAccumulator >= 0.08) {
                     hudAccumulator = 0;
-                    app.syncHUD();
+                    if (!app.game.paused) app.syncHUD();
                 }
             }
             requestAnimationFrame(frame);

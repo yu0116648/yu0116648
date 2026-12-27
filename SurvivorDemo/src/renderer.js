@@ -14,6 +14,10 @@ window.SR = window.SR || {};
             this.viewW = 0;
             this.viewH = 0;
             this.time = 0;
+            this.camX = 0;
+            this.camY = 0;
+            this.roomCacheKey = null;       // 按 theme.id 缓存静态石厅底板
+            this.roomCacheCanvas = null;
             // 固定种子生成柔和石材斑点，无棋盘格
             let s = 20261226;
             const rnd = function () {
@@ -41,6 +45,13 @@ window.SR = window.SR || {};
                     phase: rnd() * Math.PI * 2,
                 });
             }
+        }
+
+        /* 视口剔除：含外扩边距，Boss 与玩家由调用方始终绘制 */
+        inView(x, y, r, pad) {
+            const m = pad === undefined ? 60 : pad;
+            return x + r >= this.camX - m && x - r <= this.camX + this.viewW + m &&
+                y + r >= this.camY - m && y - r <= this.camY + this.viewH + m;
         }
 
         draw(game, dt) {
@@ -90,32 +101,73 @@ window.SR = window.SR || {};
             this.drawVignette(ctx, game, viewW, viewH);
         }
 
+        /* 静态石厅底板按 theme.id 离屏缓存（渐变 + 320 石斑 + 砖线），动态法阵仍每帧绘制 */
         drawRoom(ctx, game) {
             const w = C.canvas.roomWidth;
             const h = C.canvas.roomHeight;
             const t = C.canvas.wallThickness;
             const th = game.theme;
-            // 明亮二次元石厅：柔和奶白渐变，无棋盘格
-            const grad = ctx.createRadialGradient(w * 0.5, h * 0.42, 80, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
-            grad.addColorStop(0, th.floorTop);
-            grad.addColorStop(1, th.floorBottom);
-            ctx.fillStyle = grad;
-            ctx.fillRect(0, 0, w, h);
+            if (this.roomCacheKey !== th.id || !this.roomCacheCanvas) {
+                const cache = document.createElement('canvas');
+                cache.width = w;
+                cache.height = h;
+                const cctx = cache.getContext('2d');
+                // 明亮二次元石厅：柔和奶白渐变，无棋盘格
+                const grad = cctx.createRadialGradient(w * 0.5, h * 0.42, 80,
+                    w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+                grad.addColorStop(0, th.floorTop);
+                grad.addColorStop(1, th.floorBottom);
+                cctx.fillStyle = grad;
+                cctx.fillRect(0, 0, w, h);
 
-            // 装饰性浅石斑与花瓣点
-            for (const d of this.floorDetails) {
-                ctx.fillStyle = 'rgba(120, 130, 180, ' + d.a + ')';
-                ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill();
+                // 装饰性浅石斑与花瓣点
+                for (const d of this.floorDetails) {
+                    cctx.fillStyle = 'rgba(120, 130, 180, ' + d.a + ')';
+                    cctx.beginPath(); cctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); cctx.fill();
+                }
+
+                // 矩形石墙（浅蓝灰 + 砖缝 + 卡通描边）
+                cctx.fillStyle = '#c7d2ee';
+                cctx.fillRect(0, 0, w, t);
+                cctx.fillRect(0, h - t, w, t);
+                cctx.fillRect(0, 0, t, h);
+                cctx.fillRect(w - t, 0, t, h);
+                cctx.strokeStyle = 'rgba(90, 102, 145, 0.32)';
+                cctx.lineWidth = 1.5;
+                const brick = 72;
+                for (let x = t; x < w - t; x += brick) {
+                    cctx.beginPath();
+                    cctx.moveTo(x, 0); cctx.lineTo(x, t);
+                    cctx.moveTo(x + brick / 2, h - t); cctx.lineTo(x + brick / 2, h);
+                    cctx.stroke();
+                }
+                for (let y = t; y < h - t; y += brick) {
+                    cctx.beginPath();
+                    cctx.moveTo(0, y); cctx.lineTo(t, y);
+                    cctx.moveTo(w - t, y + brick / 2); cctx.lineTo(w, y + brick / 2);
+                    cctx.stroke();
+                }
+                cctx.strokeStyle = '#7b8cc2';
+                cctx.lineWidth = 3;
+                cctx.strokeRect(t, t, w - t * 2, h - t * 2);
+                cctx.strokeStyle = th.accent;
+                cctx.globalAlpha = 0.65;
+                cctx.lineWidth = 2;
+                cctx.strokeRect(t + 7, t + 7, w - (t + 7) * 2, h - (t + 7) * 2);
+                cctx.globalAlpha = 1;
+                this.roomCacheCanvas = cache;
+                this.roomCacheKey = th.id;
             }
+            ctx.drawImage(this.roomCacheCanvas, 0, 0);
 
-            // 主题化地面纹样：四角法阵 / 星轨，强化不同地图的辨识度
+            // 动态主题化地面纹样：四角法阵呼吸，强化不同地图的辨识度
             const motifs = [
                 [w * 0.16, h * 0.2], [w * 0.84, h * 0.2],
                 [w * 0.16, h * 0.8], [w * 0.84, h * 0.8],
             ];
             ctx.save();
             ctx.strokeStyle = th.accent;
-            ctx.globalAlpha = 0.16;
+            ctx.globalAlpha = 0.14 + Math.sin(this.time * 1.4) * 0.04;
             ctx.lineWidth = 3;
             for (const m of motifs) {
                 ctx.beginPath(); ctx.arc(m[0], m[1], 74, 0, Math.PI * 2); ctx.stroke();
@@ -131,36 +183,6 @@ window.SR = window.SR || {};
                 }
             }
             ctx.restore();
-
-            // 矩形石墙（浅蓝灰 + 砖缝 + 卡通描边）
-            ctx.fillStyle = '#c7d2ee';
-            ctx.fillRect(0, 0, w, t);
-            ctx.fillRect(0, h - t, w, t);
-            ctx.fillRect(0, 0, t, h);
-            ctx.fillRect(w - t, 0, t, h);
-            ctx.strokeStyle = 'rgba(90, 102, 145, 0.32)';
-            ctx.lineWidth = 1.5;
-            const brick = 72;
-            for (let x = t; x < w - t; x += brick) {
-                ctx.beginPath();
-                ctx.moveTo(x, 0); ctx.lineTo(x, t);
-                ctx.moveTo(x + brick / 2, h - t); ctx.lineTo(x + brick / 2, h);
-                ctx.stroke();
-            }
-            for (let y = t; y < h - t; y += brick) {
-                ctx.beginPath();
-                ctx.moveTo(0, y); ctx.lineTo(t, y);
-                ctx.moveTo(w - t, y + brick / 2); ctx.lineTo(w, y + brick / 2);
-                ctx.stroke();
-            }
-            ctx.strokeStyle = '#7b8cc2';
-            ctx.lineWidth = 3;
-            ctx.strokeRect(t, t, w - t * 2, h - t * 2);
-            ctx.strokeStyle = th.accent;
-            ctx.globalAlpha = 0.65;
-            ctx.lineWidth = 2;
-            ctx.strokeRect(t + 7, t + 7, w - (t + 7) * 2, h - (t + 7) * 2);
-            ctx.globalAlpha = 1;
         }
 
         /* 主题漂浮粒子：让石厅有空气感与层次感 */
@@ -181,15 +203,15 @@ window.SR = window.SR || {};
                 const x = ((p.x + this.time * p.vx + Math.sin(this.time * 1.2 + p.phase) * 14) %
                     C.canvas.roomWidth + C.canvas.roomWidth) % C.canvas.roomWidth;
                 const col = colors[Math.floor(p.phase * 3) % colors.length];
-                ctx.globalAlpha = 0.25 + Math.sin(this.time * 2.4 + p.phase) * 0.16;
+                const alpha = 0.25 + Math.sin(this.time * 2.4 + p.phase) * 0.16;
                 ctx.fillStyle = col;
-                ctx.shadowColor = col;
-                ctx.shadowBlur = p.r * 3;
+                // 半透明外圈模拟柔光，去掉逐粒子阴影模糊与 frost 的逐粒变换
+                ctx.globalAlpha = alpha * 0.28;
+                ctx.beginPath(); ctx.arc(x, y, p.r * 1.9, 0, Math.PI * 2); ctx.fill();
+                ctx.globalAlpha = alpha;
                 if (theme === 'frost') {
-                    ctx.save(); ctx.translate(x, y); ctx.rotate(this.time + p.phase);
-                    ctx.fillRect(-p.r * 0.35, -p.r * 1.5, p.r * 0.7, p.r * 3);
-                    ctx.fillRect(-p.r * 1.5, -p.r * 0.35, p.r * 3, p.r * 0.7);
-                    ctx.restore();
+                    ctx.fillRect(x - p.r * 0.35, y - p.r * 1.5, p.r * 0.7, p.r * 3);
+                    ctx.fillRect(x - p.r * 1.5, y - p.r * 0.35, p.r * 3, p.r * 0.7);
                 } else if (theme === 'forge') {
                     ctx.beginPath(); ctx.ellipse(x, y, p.r * 0.7, p.r * 1.4, 0, 0, Math.PI * 2); ctx.fill();
                 } else {
@@ -457,6 +479,7 @@ window.SR = window.SR || {};
 
         drawPickups(ctx, game) {
             for (const g of game.pickups) {
+                if (!this.inView(g.x, g.y, 16, 40)) continue;
                 const bob = Math.sin(this.time * 5 + g.x * 0.02) * 2.5;
                 ctx.save();
                 ctx.translate(g.x, g.y + bob);
@@ -480,9 +503,12 @@ window.SR = window.SR || {};
         }
 
         drawEnemies(ctx, game) {
-            const E = C.elements;
             for (const e of game.enemies) {
                 if (e.hp <= 0) continue;
+                // 视口剔除：60px 边距，光环精英按光环半径判定；Boss 单独绘制不受影响
+                const reach = (e.isElite && e.affix === '光环')
+                    ? Math.max(e.radius, C.enemies.elite.auraRadius || 180) : e.radius;
+                if (!this.inView(e.x, e.y, reach, 60)) continue;
                 if (e.isElite && e.affix === '光环') {
                     const r = C.enemies.elite.auraRadius || 180;
                     const pulse = 0.13 + 0.06 * Math.sin(this.time * 3.4);
@@ -569,6 +595,7 @@ window.SR = window.SR || {};
 
         drawProjectiles(ctx, game) {
             for (const b of game.projectiles) {
+                if (!this.inView(b.x, b.y, 28, 60)) continue;
                 ctx.save();
                 if (b.friendly) {
                     ctx.shadowColor = b.color; ctx.shadowBlur = 10;
@@ -747,6 +774,7 @@ window.SR = window.SR || {};
             ctx.textAlign = 'center';
             ctx.font = 'bold 13px "PingFang SC", "Segoe UI", sans-serif';
             for (const f of game.floats) {
+                if (!this.inView(f.x, f.y, 60, 40)) continue;
                 ctx.globalAlpha = clamp(f.life / f.maxLife, 0, 1);
                 ctx.lineWidth = 3;
                 ctx.strokeStyle = 'rgba(53, 43, 82, 0.9)';

@@ -37,6 +37,7 @@ window.SR = window.SR || {};
             this.clearMetaArmed = false;
             this.toastLocked = false;
             this.shareCanvas = null;
+            this.lastBuildTagsHtml = null;
             SR.Platform && SR.Platform.init && SR.Platform.init();
             SR.Platform && SR.Platform.onAchievement && SR.Platform.onAchievement((id) => {
                 const def = SR.Meta && SR.Meta.ACHIEVEMENTS.find(function (a) { return a.id === id; });
@@ -696,6 +697,16 @@ window.SR = window.SR || {};
             window.addEventListener('keydown', onKeyDown, true);
             window.addEventListener('keyup', (e) => keyState(e, false), true);
             window.addEventListener('blur', () => this.clearInput());
+            // 切后台自动暂停：复用现有 paused 状态与暂停面板，回来后由玩家手动继续
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) return;
+                this.clearInput();
+                const g = this.game;
+                if (g && !g.paused && g.phase === 'playing') {
+                    g.paused = true;
+                    this.syncPanels();
+                }
+            });
 
             const canvas = $('canvas');
             const updateAim = (e) => {
@@ -1324,7 +1335,11 @@ window.SR = window.SR || {};
             if (g.stats.magnet > 0) {
                 tags.push('<span class="tag-chip el">🧲 磁铁 ' + Math.ceil(g.stats.magnet) + 's</span>');
             }
-            $('hudBuildTags').innerHTML = tags.join('');
+            const tagsHtml = tags.join('');
+            if (tagsHtml !== this.lastBuildTagsHtml) {
+                this.lastBuildTagsHtml = tagsHtml;
+                $('hudBuildTags').innerHTML = tagsHtml;
+            }
             $('modeBtn').textContent = '切换 ' + (g.attackMode === 'melee' ? '远程 F' : '近战 F');
             const autoBtn = $('autoBtn');
             if (g.attackMode === 'melee') {
