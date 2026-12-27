@@ -4,7 +4,7 @@ const path = require('path');
 
 global.window = global;
 const src = path.join(__dirname, '..', 'src');
-for (const file of ['config.js', 'rng.js', 'types.js', 'engine.js', 'sprites.js']) {
+for (const file of ['config.js', 'rng.js', 'sprites.js', 'types.js', 'engine.js']) {
     // eslint-disable-next-line no-eval
     eval(fs.readFileSync(path.join(src, file), 'utf8'));
 }
@@ -238,11 +238,11 @@ for (let lv = 1; lv < 21; ++lv) {
     }
 }
 assert(mile.player.level >= 21 && mile.spellLevel >= 21, 'levels and spell level advance');
-assert(phases.filter(function (p) { return p === 'element'; }).length === 2, 'element chosen exactly at 5 and 15');
-assert(phases.filter(function (p) { return p === 'fusion'; }).length === 2, 'fusion chosen exactly at 7 and 14');
+assert(phases.filter(function (p) { return p === 'element'; }).length === 2, 'element chosen exactly at 3 and 10');
+assert(phases.filter(function (p) { return p === 'fusion'; }).length === 2, 'fusion chosen exactly at 6 and 12');
 assert(mile.elements.length === 2 && mile.fusions.length === 2, 'two elements and two fusions');
 assert(mile.contract === true, 'single-spell contract unlocked at spell level 20');
-assert(C.elements.choiceLevels.join(',') === '5,15' && C.fusion.levels.join(',') === '7,14',
+assert(C.elements.choiceLevels.join(',') === '3,10' && C.fusion.levels.join(',') === '6,12',
     'milestone levels from config');
 assert(SR.xpForLevel(10) > SR.xpForLevel(1), 'XP requirement grows with level');
 assert(C.spells === undefined && C.upgrades === undefined, 'elements decoupled from cards');
@@ -291,25 +291,25 @@ assert(chestGame.props.chest === null && chestGame.chestRespawn === C.bonuses.ch
 chestGame.updateProps(C.bonuses.chestRespawn + 0.1);
 assert(!!chestGame.props.chest && chestGame.chestRespawn === 0, 'chest respawns after cooldown');
 
-// 8c. 三关卡三首领：5 / 12 / 20 分钟非首领战时间触发；首领战时长不计入下一次倒计时
+// 8c. 三关卡三首领：3 / 8 / 14 分钟非首领战时间触发；首领战时长不计入下一次倒计时
 assert(C.dungeon.mapOrder.length === 5, 'five selectable maps');
 for (let i = 1; i < C.dungeon.mapOrder.length; ++i) {
     assert(C.dungeon.themes[C.dungeon.mapOrder[i]].difficulty >
         C.dungeon.themes[C.dungeon.mapOrder[i - 1]].difficulty, 'map difficulty increases');
 }
-assert(C.progression.stages === 3 && C.progression.bossTimes.join(',') === '300,720,1200',
-    '3 timed bosses at 5 / 12 / 20 minutes of player game time');
+assert(C.progression.stages === 3 && C.progression.bossTimes.join(',') === '180,480,840',
+    '3 timed bosses at 3 / 8 / 14 minutes of player game time');
 assert(C.progression.stageDifficulty[0] < C.progression.stageDifficulty[1] &&
     C.progression.stageDifficulty[1] < C.progression.stageDifficulty[2],
     '3 stages with increasing monster difficulty');
 const flow = new SR.Game({ seed: 'timeline-flow', characterId: 'reginald', themeId: 'hall' });
-assert(flow.stage === 'waves' && flow.stageClock === 0 && flow.nextBossAt === 300,
-    'run starts on wave 1 with first boss at 5 minutes');
-flow.stageClock = 300;
+assert(flow.stage === 'waves' && flow.stageClock === 0 && flow.nextBossAt === 180,
+    'run starts on wave 1 with first boss at 3 minutes');
+flow.stageClock = 180;
 flow.player.hp = flow.player.maxHp = 100000;
 flow.update(1 / 60);
 assert(!!flow.boss && flow.stage === 'boss' && flow.phase === 'playing',
-    'boss spawns when stageClock reaches 5 minutes');
+    'boss spawns when stageClock reaches 3 minutes');
 const clockAtBoss = flow.stageClock;
 const nextAtBoss = flow.nextBossAt;
 for (let i = 0; i < 600; ++i) flow.update(1 / 60);
@@ -323,8 +323,8 @@ flow.elements.push('fire');
 flow.fusions.push('overload');
 flow.relics.push(C.bonuses.relics[0]);
 flow.cards.push({ statKey: 'baseDamage', delta: 133, tier: C.cards.tiers[0] });
-assert(flow.phase === 'boss_clear' && flow.clearedBosses === 1 && flow.nextBossAt === 720,
-    'boss 1 defeat offers end/next-stage and schedules boss 2 at 12 min non-boss time');
+assert(flow.phase === 'boss_clear' && flow.clearedBosses === 1 && flow.nextBossAt === 480,
+    'boss 1 defeat offers end/next-stage and schedules boss 2 at 8 min non-boss time');
 const runTimeBeforeNext = flow.runTime;
 const scaleBeforeNext = flow.timeScale().hp;
 flow.player.hp = 30;
@@ -334,20 +334,20 @@ assert(flow.phase === 'playing' && flow.stageIndex === 1 && flow.stats.baseDamag
     flow.relics.length === 1 && flow.player.hp > 30, 'next stage keeps character attributes and heals');
 assert(flow.runTime === runTimeBeforeNext && flow.timeScale().hp >= scaleBeforeNext &&
     flow.mapDifficulty() > 1.0, 'monster growth and stage difficulty are preserved');
-flow.stageClock = 720;
+flow.stageClock = 480;
 flow.checkBossSchedule();
-assert(!!flow.boss && flow.usedBossIds.length === 2, 'boss 2 spawns at 12 min with a new boss');
+assert(!!flow.boss && flow.usedBossIds.length === 2, 'boss 2 spawns at 8 min with a new boss');
 flow.boss.hp = 0;
 flow.finishBoss();
-assert(flow.phase === 'boss_clear' && flow.clearedBosses === 2 && flow.nextBossAt === 1200,
-    'boss 2 defeat schedules boss 3 at 20 min non-boss time');
+assert(flow.phase === 'boss_clear' && flow.clearedBosses === 2 && flow.nextBossAt === 840,
+    'boss 2 defeat schedules boss 3 at 14 min non-boss time');
 flow.nextStage();
 assert(flow.stageIndex === 2 &&
     flow.mapDifficulty() > C.progression.stageDifficulty[1] * C.dungeon.themes.hall.difficulty,
     'stage 3 difficulty increases further');
-flow.stageClock = 1200;
+flow.stageClock = 840;
 flow.checkBossSchedule();
-assert(!!flow.boss && flow.usedBossIds.length === 3, 'boss 3 spawns at 20 min');
+assert(!!flow.boss && flow.usedBossIds.length === 3, 'boss 3 spawns at 14 min');
 flow.boss.hp = 0;
 flow.finishBoss();
 assert(flow.phase === 'victory_choice' && flow.clearedBosses === 3,
@@ -596,5 +596,36 @@ assert(/drawAmbient/.test(rendererSrc) && /this\.ambient/.test(rendererSrc) &&
     /lineDashOffset/.test(rendererSrc), 'themed ambient particles and animated effects rendered');
 assert(/phase2/.test(spritesSrc) && /enraged/.test(spritesSrc) &&
     /b\.shield > 0/.test(spritesSrc), 'boss phase/enrage aura and shield visual present');
+
+// 9d. 设定与数值口径清理：无 demoScale / 死配置，吸血双上限一致，精英词缀全实现
+assert(C.demoScale === undefined && C.boss.enrageTime === 99,
+    'demoScale removed and enrageTime fixed at 99s');
+assert(C.stats.lifestealCap === 0.20 && C.stats.lifestealSingleCap === 0.05 &&
+    C.stats.lifestealCardBudget === 0.20, 'lifesteal ratio cap and cumulative heal budget both 20%');
+assert(C.dungeon.floors === undefined && C.dungeon.wavesPerPhase === undefined &&
+    C.dungeon.portalCount === undefined && C.dungeon.roomsPerMap === 2,
+    'dead dungeon config removed while roomsPerMap kept');
+assert(C.enemies.affixes.join(',') === '迅捷,硬壳,分裂,光环', 'four elite affixes retained');
+const affGame = new SR.Game({ seed: 'affix-check', characterId: 'reginald', themeId: 'hall' });
+affGame.enemies = [];
+affGame.player.x = 300; affGame.player.y = 300;
+const swift = affGame.spawnEnemy('slime', { x: 1200, y: 800 }, true, '迅捷');
+const shell = affGame.spawnEnemy('slime', { x: 1200, y: 800 }, true, '硬壳');
+const aura = affGame.spawnEnemy('slime', { x: 1200, y: 800 }, true, '光环');
+const near = affGame.spawnEnemy('slime', { x: 1320, y: 800 }, false);
+const far = affGame.spawnEnemy('slime', { x: 420, y: 420 }, false);
+assert(Math.abs(swift.speed / shell.speed - C.enemies.elite.swiftSpeedMult) < 1e-6,
+    'swift affix multiplies elite move speed by 1.4');
+assert(shell.shield > 0 && swift.shield === 0 && aura.shield === 0,
+    'hard-shell affix grants shield only to its own elite');
+const nearX = near.x, nearY = near.y, farX = far.x, farY = far.y;
+affGame.updateEnemies(0.2);
+assert(Math.hypot(near.x - nearX, near.y - nearY) >
+    Math.hypot(far.x - farX, far.y - farY) * 1.1,
+    'aura affix boosts nearby enemy move speed by 20%');
+assert(typeof SR.Sprites.glyphSVG === 'function' &&
+    Object.keys(C.elements.icons).every(function (k) { return C.elements.icons[k].indexOf('<svg') === 0; }) &&
+    C.fusion.options.every(function (f) { return f.icon.indexOf('<svg') === 0; }),
+    'element and fusion icons are self-drawn SVG vectors');
 
 console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites');

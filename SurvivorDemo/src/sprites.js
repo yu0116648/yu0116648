@@ -723,6 +723,49 @@ window.SR = window.SR || {};
         ctx.restore();
     }
 
+    /* 与 Canvas 元素徽记同风格的自绘矢量小图标（深色粗描边 + 彩色圆盘 + 白色符号） */
+    const GLYPH_FLAME = '<path d="M12 4.6 C16.8 10.2 15 16.6 12 18.6 C9 16.6 7.2 10.2 12 4.6 Z" fill="#fff" stroke="none"/>';
+    const GLYPH_BOLT = '<path d="M13.7 3.4 L7.6 13 L11.2 13 L10 20.6 L16.4 10.8 L12.8 10.8 Z" fill="#fff" stroke="none"/>';
+    const GLYPH_DROP = '<path d="M12 4.8 C16.4 10.6 12.4 17.4 12 17.4 C11.6 17.4 7.6 10.6 12 4.8 Z" fill="#fff" stroke="none"/>';
+    const GLYPH_SNOW = '<path d="M6.2 6.2 L17.8 17.8 M6.2 17.8 L17.8 6.2 M12 4.6 L12 19.4"/>';
+
+    function glyphSVG(kind, id) {
+        let fill = SR.CONFIG.elements.colors[id] || '#a78bfa';
+        let inner = '';
+        if (kind === 'fusion') {
+            const opt = SR.CONFIG.fusion.options.find(function (f) { return f.id === id; });
+            if (opt) fill = opt.color;
+            if (id === 'overload') {
+                inner = GLYPH_BOLT +
+                    '<circle cx="6" cy="7.2" r="1.5" fill="#fff" stroke="none"/>' +
+                    '<circle cx="18" cy="16.6" r="1.3" fill="#fff" stroke="none"/>';
+            } else if (id === 'shock_spread') {
+                inner = GLYPH_BOLT +
+                    '<circle cx="5.6" cy="8" r="1.4" fill="#fff" stroke="none"/>' +
+                    '<circle cx="18.4" cy="8" r="1.4" fill="#fff" stroke="none"/>' +
+                    '<circle cx="18.4" cy="16.4" r="1.4" fill="#fff" stroke="none"/>';
+            } else if (id === 'corrosive_burn') {
+                inner = GLYPH_FLAME +
+                    '<circle cx="7.2" cy="15.4" r="1.3" fill="#fff" stroke="none"/>' +
+                    '<circle cx="16.8" cy="14.6" r="1.5" fill="#fff" stroke="none"/>';
+            } else {
+                inner = GLYPH_SNOW + '<path d="M9 6.8 L11.4 10.2 L9.6 12.4 L12.4 16.8" stroke-width="1.5"/>';
+            }
+        } else if (id === 'fire') {
+            inner = GLYPH_FLAME;
+        } else if (id === 'ice') {
+            inner = GLYPH_SNOW;
+        } else if (id === 'lightning') {
+            inner = GLYPH_BOLT;
+        } else {
+            inner = GLYPH_DROP + '<circle cx="16.4" cy="8.4" r="1.3" fill="#fff" stroke="none"/>';
+        }
+        return '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">' +
+            '<circle cx="12" cy="12" r="10.4" fill="' + fill + '" stroke="#251b3d" stroke-width="2.2"/>' +
+            '<g fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">' +
+            inner + '</g></svg>';
+    }
+
     /* 清晰矢量元素徽记：火 / 冰 / 雷 / 酸，取代难以辨认的小 emoji */
     function drawElementGlyph(ctx, key, x, y, size) {
         const color = SR.CONFIG.elements.colors[key] || '#a78bfa';
@@ -781,6 +824,7 @@ window.SR = window.SR || {};
         drawBoss: drawBoss,
         drawProp: drawProp,
         drawElementGlyph: drawElementGlyph,
+        glyphSVG: glyphSVG,
         drawTurret: function () {},
     };
 })(window.SR);

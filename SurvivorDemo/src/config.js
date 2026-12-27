@@ -4,12 +4,6 @@ window.SR = window.SR || {};
     'use strict';
 
     SR.CONFIG = {
-        demoScale: {
-            combatRoomDuration: 0.65,
-            bossEnrageTime: 0.6,
-            questDuration: 0.7,
-        },
-
         canvas: {
             viewWidth: 1080,
             viewHeight: 640,
@@ -55,9 +49,9 @@ window.SR = window.SR || {};
             normalBaseFactor: 0.5,
             damageScale: 0.35,          // 伤害系数：初始常规伤害 ≈ 31，暴击 ≈ 46
             critRateCap: 0.95,
-            lifestealCap: 0.25,
+            lifestealCap: 0.20,         // 吸血属性比例上限（吸血比例封顶 20%）
             lifestealSingleCap: 0.05,   // 单次吸血 ≤ 5% 最大生命
-            lifestealCardBudget: 0.20,  // 每张吸血卡累计回复上限 ≤ 20% 最大生命
+            lifestealCardBudget: 0.20,  // 累计回血额度 ≤ 20% 最大生命（与吸血属性比例上限不同维度）
             regenCapRatio: 0.75,        // 回血上限 75% 最大生命
         },
 
@@ -141,14 +135,15 @@ window.SR = window.SR || {};
                 name: '小史莱姆', hp: 22, speed: 118, damage: 3, xp: 5,
                 attackInterval: 1.1, radius: 9, color: '#a9e8ff',
             },
-            elite: { hpMult: 2.4, damageMult: 1.4, radiusMult: 1.32, xpMult: 3 },
+            elite: { hpMult: 2.4, damageMult: 1.4, radiusMult: 1.32, xpMult: 3,
+                swiftSpeedMult: 1.4, auraRadius: 180, auraSpeedMult: 1.2 },
             timeUnlock: { archer: 60, charger: 110 },
             affixes: ['迅捷', '硬壳', '分裂', '光环'],
         },
 
-        // 元素只在 5 级与 15 级选择，共两次；不与卡牌绑定
+        // 元素只在 3 级与 10 级选择，共两次；不与卡牌绑定（图标由 types.js 注入自绘 SVG）
         elements: {
-            choiceLevels: [5, 15],
+            choiceLevels: [3, 10],
             duration: 3.2,
             reactionCD: 0.5,
             burnDps: 6,
@@ -156,7 +151,6 @@ window.SR = window.SR || {};
             acidDefPerStack: 0.1,
             acidMaxStacks: 3,
             colors: { fire: '#ff7a59', ice: '#5cc8ff', lightning: '#ffd54f', acid: '#9bd65f' },
-            icons: { fire: '🔥', ice: '❄', lightning: '⚡', acid: '🧪' },
             descriptions: {
                 fire: { name: '火焰', status: '灼烧', desc: '命中附加灼烧，持续造成伤害' },
                 ice: { name: '冰霜', status: '减速', desc: '命中附加减速，拖住怪潮' },
@@ -165,15 +159,15 @@ window.SR = window.SR || {};
             },
         },
 
-        // 7 / 14 级元素融合（最多 2 次）
+        // 6 / 12 级元素融合（最多 2 次；图标由 types.js 注入自绘 SVG）
         fusion: {
-            levels: [7, 14],
+            levels: [6, 12],
             maxFusions: 2,
             options: [
-                { id: 'overload', name: '火雷·过载', pair: ['fire', 'lightning'], icon: '💥', color: '#ff7a59', desc: '火/雷命中触发范围爆炸，伤害 +25%' },
-                { id: 'shock_spread', name: '冰雷·感电扩散', pair: ['ice', 'lightning'], icon: '⚡', color: '#5cc8ff', desc: '冰/雷命中连锁弹射 +1，伤害 +20%' },
-                { id: 'corrosive_burn', name: '酸火·腐蚀燃烧', pair: ['acid', 'fire'], icon: '☄', color: '#ff9f43', desc: '酸/火灼烧伤害 +60%，伤害 +20%' },
-                { id: 'brittle', name: '酸冰·脆化', pair: ['acid', 'ice'], icon: '❄', color: '#b57cff', desc: '酸/冰命中附加 20% 易伤，伤害 +20%' },
+                { id: 'overload', name: '火雷·过载', pair: ['fire', 'lightning'], color: '#ff7a59', desc: '火/雷命中触发范围爆炸，伤害 +25%' },
+                { id: 'shock_spread', name: '冰雷·感电扩散', pair: ['ice', 'lightning'], color: '#5cc8ff', desc: '冰/雷命中连锁弹射 +1，伤害 +20%' },
+                { id: 'corrosive_burn', name: '酸火·腐蚀燃烧', pair: ['acid', 'fire'], color: '#ff9f43', desc: '酸/火灼烧伤害 +60%，伤害 +20%' },
+                { id: 'brittle', name: '酸冰·脆化', pair: ['acid', 'ice'], color: '#b57cff', desc: '酸/冰命中附加 20% 易伤，伤害 +20%' },
             ],
         },
 
@@ -215,7 +209,7 @@ window.SR = window.SR || {};
         // 三关卡三首领：计时只累计非首领战的用户游戏时间（秒）
         progression: {
             stages: 3,
-            bossTimes: [300, 720, 1200],         // 5 / 12 / 20 分钟触发首领
+            bossTimes: [180, 480, 840],          // 3 / 8 / 14 分钟触发首领
             stageDifficulty: [1.0, 1.35, 1.8],   // 关卡怪物属性成长倍率
             endlessBossInterval: 480,            // 无尽模式每隔 8 分钟非首领战时间再刷首领
             waveTargetGrowth: 1.2,
@@ -236,7 +230,7 @@ window.SR = window.SR || {};
             reginald: [
                 { id: 'astral_count', name: '星群增殖', icon: '✦',
                     desc: '每次召唤额外 +2 颗星体砸向敌人（星体雨流派）' },
-                { id: 'astral_blast', name: '星陨爆裂', icon: '💥',
+                { id: 'astral_blast', name: '星陨爆裂',
                     desc: '星体落地爆炸范围 +45%（大范围轰炸流派）' },
             ],
             ludwig: [
@@ -248,13 +242,13 @@ window.SR = window.SR || {};
             sun_mage: [
                 { id: 'sun_field', name: '日冕灼场', icon: '☀',
                     desc: '太阳脉冲留下 4 秒灼烧地面（持续灼烧流派）' },
-                { id: 'sun_chain', name: '耀斑连爆', icon: '🔥',
+                { id: 'sun_chain', name: '耀斑连爆',
                     desc: '太阳脉冲追加一次更大范围的二次引爆（连爆流派）' },
             ],
             moon_mage: [
                 { id: 'moon_count', name: '双月回旋', icon: '☾',
                     desc: '新月回旋镖额外 +1 枚且穿透 +1（月刃清杂流派）' },
-                { id: 'moon_frost', name: '月蚀领域', icon: '❄',
+                { id: 'moon_frost', name: '月蚀领域',
                     desc: '月刃附加减速与腐蚀、穿透 +2（控场流派）' },
             ],
         },
@@ -326,7 +320,7 @@ window.SR = window.SR || {};
 
         boss: {
             baseHpScale: 0.65,
-            enrageTime: 165,
+            enrageTime: 99,             // 首领狂暴秒数（首领战计时，保持当前实际手感）
             phase2Time: 80,
             phase2HpRatio: 0.5,
             enrageAttackSpeedMult: 1.35,
@@ -384,10 +378,7 @@ window.SR = window.SR || {};
         },
 
         dungeon: {
-            floors: 5,              // 五张不同地图，难度递增
-            roomsPerMap: 2,         // 每张地图 2 房，逐房通关
-            wavesPerPhase: 5,       // 每阶段 5 波怪潮
-            portalCount: 2,
+            roomsPerMap: 2,         // 进入下一关时房间进度计数上限（限制 roomInFloor 显示值，不控制实际房数）
             mapOrder: ['hall', 'corridor', 'forge', 'frost', 'sanctum'],
             themes: {
                 hall: {

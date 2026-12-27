@@ -421,6 +421,22 @@ window.SR = window.SR || {};
             const E = C.elements;
             for (const e of game.enemies) {
                 if (e.hp <= 0) continue;
+                if (e.isElite && e.affix === '光环') {
+                    const r = C.enemies.elite.auraRadius || 180;
+                    const pulse = 0.13 + 0.06 * Math.sin(this.time * 3.4);
+                    ctx.save();
+                    ctx.translate(e.x, e.y);
+                    ctx.globalAlpha = pulse;
+                    ctx.fillStyle = '#ffe58f';
+                    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+                    ctx.globalAlpha = 0.55;
+                    ctx.strokeStyle = '#ffd54f'; ctx.lineWidth = 2.2;
+                    ctx.setLineDash([10, 8]);
+                    ctx.lineDashOffset = -this.time * 24;
+                    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+                    ctx.setLineDash([]);
+                    ctx.restore();
+                }
                 SR.Sprites.drawEnemy(ctx, e, this.time);
                 ctx.save();
                 ctx.translate(e.x, e.y);

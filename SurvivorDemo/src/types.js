@@ -12,10 +12,24 @@ window.SR = window.SR || {};
         boss: { name: 'Boss 房', icon: '♛', color: '#ff5d73', zone: 'boss' },
     };
 
+    // 元素 / 融合 / 元素系流派图标统一使用自绘矢量 SVG（与 Canvas 贴纸风一致）
     SR.ELEMENTS = {};
+    C.elements.icons = {};
     for (const key of Object.keys(C.elements.descriptions)) {
-        SR.ELEMENTS[key] = Object.assign({ icon: C.elements.icons[key], color: C.elements.colors[key] },
+        const icon = SR.Sprites.glyphSVG('element', key);
+        C.elements.icons[key] = icon;
+        SR.ELEMENTS[key] = Object.assign({ icon: icon, color: C.elements.colors[key] },
             C.elements.descriptions[key]);
+    }
+    for (const f of C.fusion.options) {
+        f.icon = SR.Sprites.glyphSVG('fusion', f.id);
+    }
+    for (const key of Object.keys(C.signatureCards)) {
+        for (const s of C.signatureCards[key]) {
+            if (s.id === 'astral_blast') s.icon = SR.Sprites.glyphSVG('fusion', 'overload');
+            else if (s.id === 'sun_chain') s.icon = SR.Sprites.glyphSVG('element', 'fire');
+            else if (s.id === 'moon_frost') s.icon = SR.Sprites.glyphSVG('element', 'ice');
+        }
     }
 
     SR.REACTIONS = {

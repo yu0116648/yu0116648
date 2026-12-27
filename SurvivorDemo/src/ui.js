@@ -236,7 +236,7 @@ window.SR = window.SR || {};
 
             const themeWrap = $('themeCards');
             themeWrap.innerHTML = '';
-            const mapIcons = { hall: '◈', corridor: '☾', forge: '♨', frost: '❄', sanctum: '✧' };
+            const mapIcons = { hall: '◈', corridor: '☾', forge: '♨', frost: '✧', sanctum: '✦' };
             C.dungeon.mapOrder.forEach((key, idx) => {
                 const th = C.dungeon.themes[key];
                 const btn = document.createElement('button');
@@ -762,11 +762,11 @@ window.SR = window.SR || {};
 
             const elText = r.elements.map(function (id) {
                 return SR.ELEMENTS[id].icon + ' ' + SR.ELEMENTS[id].name;
-            }).join(' · ') || '未选择（5 / 15 级可选）';
+            }).join(' · ') || '未选择（' + C.elements.choiceLevels.join(' / ') + ' 级可选）';
             const fusText = r.fusions.map(function (id) {
                 const f = SR.fusionFor(id);
                 return f ? f.icon + ' ' + f.name : id;
-            }).join(' · ') || '未融合（7 / 14 级可选）';
+            }).join(' · ') || '未融合（' + C.fusion.levels.join(' / ') + ' 级可选）';
             const tierCount = {};
             for (const card of r.cards) tierCount[card.tier.name] = (tierCount[card.tier.name] || 0) + 1;
             $('resultBuild').innerHTML =
@@ -874,7 +874,7 @@ window.SR = window.SR || {};
                 $('bossName').textContent = '♛ 首领 ' + (g.clearedBosses + 1) + '/' +
                     C.progression.stages + ' · ' + t.name;
                 $('bossPhase').textContent = '阶段 ' + b.phase;
-                const enrageAt = C.boss.enrageTime * C.demoScale.bossEnrageTime;
+                const enrageAt = C.boss.enrageTime;
                 const enrageEl = $('bossEnrage');
                 if (b.enraged) { enrageEl.textContent = '已狂暴 · 攻速 ×' + C.boss.enrageAttackSpeedMult; }
                 else { enrageEl.textContent = '狂暴 ' + Math.max(0, Math.ceil(enrageAt - g.bossTime)) + 's'; }
@@ -967,12 +967,12 @@ window.SR = window.SR || {};
                 ? g.elements.map(function (id) {
                     return '<span class="gold"><i class="el-dot" style="background:' +
                         C.elements.colors[id] + '"></i>' + C.elements.descriptions[id].name + '</span>';
-                }).join('') : '<span>5 / 15 级可选（0/2）</span>';
+                }).join('') : '<span>' + C.elements.choiceLevels.join(' / ') + ' 级可选（0/2）</span>';
             const fusionBadges = g.fusions.length
                 ? g.fusions.map(function (id) {
                     const f = SR.fusionFor(id);
                     return '<span class="red">' + (f ? f.icon + ' ' + f.name : id) + '</span>';
-                }).join('') : '<span>7 / 14 级可选（0/2）</span>';
+                }).join('') : '<span>' + C.fusion.levels.join(' / ') + ' 级可选（0/2）</span>';
             const nextElement = C.elements.choiceLevels.find(function (lv) { return lv > p.level; });
             const contractText = g.contract ? '<span class="red">✦ 单法术契约已解锁</span>'
                 : '<span>单法术契约：技能 Lv.' + g.spellLevel + '/' + C.contract.spellLevel + '</span>';

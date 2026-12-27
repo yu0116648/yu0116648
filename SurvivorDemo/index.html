@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>星辉回廊 · 二次元卡牌 Roguelike Demo</title>
-    <link rel="stylesheet" href="styles.css?v=42">
+    <link rel="stylesheet" href="styles.css?v=43">
 </head>
 <body>
 <div id="app">
@@ -46,8 +46,8 @@
                 <div class="rules-note">
                     <span class="pill">11 项属性 · 减少攻击间隔与磁铁卡</span>
                     <span class="pill">白 / 蓝 / 紫 / 红卡牌 · 角色专属流派</span>
-                    <span class="pill">5 / 12 / 20 分钟三首领 · 10 首领池</span>
-                    <span class="pill">5 / 15 级元素三选 · 7 / 14 级融合</span>
+                    <span class="pill">3 / 8 / 14 分钟三首领 · 10 首领池</span>
+                    <span class="pill">3 / 10 级元素三选 · 6 / 12 级融合</span>
                     <span class="pill">无局外成长 · 无读档</span>
                 </div>
                 <button id="startBtn" class="btn primary big">开始冒险 <span>→</span></button>
@@ -158,20 +158,20 @@
                         </div>
                     </div>
 
-                    <!-- 元素选择（5 / 15 级） -->
+                    <!-- 元素选择（3 / 10 级） -->
                     <div id="elementPanel" class="overlay-panel hidden">
                         <div class="panel-card wide">
-                            <div class="panel-eyebrow">ELEMENT · 5 / 15 级专属选择，共两次</div>
+                            <div class="panel-eyebrow">ELEMENT · 3 / 10 级专属选择，共两次</div>
                             <h2>铭刻一种元素</h2>
                     <p class="panel-desc">元素不绑定卡牌，单次仅刷新 3 张；已铭刻过的元素在第二次选择时不再出现。</p>
                     <div id="elementCards" class="choice-cards"></div>
                         </div>
                     </div>
 
-                    <!-- 元素融合（7 / 14 级） -->
+                    <!-- 元素融合（6 / 12 级） -->
                     <div id="fusionPanel" class="overlay-panel hidden">
                         <div class="panel-card wide">
-                            <div class="panel-eyebrow">FUSION · 7 / 14 级，最多两次</div>
+                            <div class="panel-eyebrow">FUSION · 6 / 12 级，最多两次</div>
                             <h2>融合元素</h2>
                             <p class="panel-desc">选择一项元素融合，为对应元素的命中附加永久增益。按 1 / 2 / 3 / 4 快速选择。</p>
                             <div id="fusionCards" class="choice-cards four"></div>
@@ -292,14 +292,14 @@
     </section>
 </div>
 
-<script defer src="src/config.js?v=42"></script>
-<script defer src="src/rng.js?v=42"></script>
-<script defer src="src/types.js?v=42"></script>
-<script defer src="src/audio.js?v=42"></script>
-<script defer src="src/engine.js?v=42"></script>
-<script defer src="src/sprites.js?v=42"></script>
-<script defer src="src/renderer.js?v=42"></script>
-<script defer src="src/ui.js?v=42"></script>
-<script defer src="src/main.js?v=42"></script>
+<script defer src="src/config.js?v=43"></script>
+<script defer src="src/rng.js?v=43"></script>
+<script defer src="src/sprites.js?v=43"></script>
+<script defer src="src/types.js?v=43"></script>
+<script defer src="src/audio.js?v=43"></script>
+<script defer src="src/engine.js?v=43"></script>
+<script defer src="src/renderer.js?v=43"></script>
+<script defer src="src/ui.js?v=43"></script>
+<script defer src="src/main.js?v=43"></script>
 </body>
 </html>

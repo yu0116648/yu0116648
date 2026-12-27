@@ -453,7 +453,7 @@ window.SR = window.SR || {};
             if (b.maxShield > 0 && b.brokenTimer <= 0 && b.shield < b.maxShield) {
                 b.shield = Math.min(b.maxShield, b.shield + (t.shieldRegen || 8) * dt);
             }
-            if (!b.enraged && this.bossTime >= C.boss.enrageTime * C.demoScale.bossEnrageTime) {
+            if (!b.enraged && this.bossTime >= C.boss.enrageTime) {
                 b.enraged = true;
                 this.statsRuntime.enraged = true;
                 this.setBanner('首领狂暴！', 1.8);
@@ -746,18 +746,20 @@ window.SR = window.SR || {};
             const sc = this.timeScale();
             const elite = !!isElite;
             const em = elite ? C.enemies.elite : {};
+            const resolvedAffix = affix || (elite ? this.rng.pick(C.enemies.affixes) : '');
+            const swiftMult = elite && resolvedAffix === '迅捷' ? (em.swiftSpeedMult || 1.4) : 1;
             const maxHp = Math.round(def.hp * sc.hp * (em.hpMult || 1));
             const e = {
                 type: type, name: def.name, x: pos.x, y: pos.y,
                 radius: def.radius * (em.radiusMult || 1),
                 hp: maxHp, maxHp: maxHp,
-                speed: def.speed * sc.speed,
+                speed: def.speed * sc.speed * swiftMult,
                 damage: def.damage * sc.damage * (em.damageMult || 1),
                 xp: Math.round(def.xp * (em.xpMult || 1)),
-                color: def.color, isElite: elite, affix: affix || (elite ? this.rng.pick(C.enemies.affixes) : ''),
+                color: def.color, isElite: elite, affix: resolvedAffix,
                 attackTimer: this.rng.range(0.4, def.attackInterval || 1.2),
                 telegraphTimer: 0, chargeTimer: 0, chargeVx: 0, chargeVy: 0,
-                shield: elite && eIsHardShell(affix) ? Math.round(maxHp * 0.35) : 0,
+                shield: elite && eIsHardShell(resolvedAffix) ? Math.round(maxHp * 0.35) : 0,
                 status: this.makeStatus(), facing: 0, hitFlash: 0, moving: false,
             };
             e.facing = Math.atan2(this.player.y - e.y, this.player.x - e.x);
@@ -1193,6 +1195,10 @@ window.SR = window.SR || {};
 
         updateEnemies(dt) {
             const p = this.player;
+            const em = C.enemies.elite;
+            const auraElites = this.enemies.filter(function (e) {
+                return e.hp > 0 && e.isElite && e.affix === '光环';
+            });
             for (const e of this.enemies) {
                 if (e.hp <= 0) continue;
                 e.hitFlash = Math.max(0, e.hitFlash - dt);
@@ -1201,6 +1207,17 @@ window.SR = window.SR || {};
                 const d = dist(e, p);
                 const keep = e.type === 'archer' ? (def.keepDistance || 145) : 0;
                 e.moving = d > keep + e.radius + p.radius;
+
+                // 光环精英：180px 内其他怪物移速 +20%（单个光环生效，不叠加）
+                let auraMult = 1;
+                if (!(e.isElite && e.affix === '光环')) {
+                    for (const a of auraElites) {
+                        if (a !== e && Math.hypot(e.x - a.x, e.y - a.y) <= (em.auraRadius || 180)) {
+                            auraMult = em.auraSpeedMult || 1.2;
+                            break;
+                        }
+                    }
+                }
 
                 let vx = 0;
                 let vy = 0;
@@ -1216,8 +1233,8 @@ window.SR = window.SR || {};
                         e.chargeVy = Math.sin(angleToPlayer) * def.chargeSpeed;
                     }
                 } else if (e.moving) {
-                    vx = Math.cos(angleToPlayer) * e.speed;
-                    vy = Math.sin(angleToPlayer) * e.speed;
+                    vx = Math.cos(angleToPlayer) * e.speed * auraMult;
+                    vy = Math.sin(angleToPlayer) * e.speed * auraMult;
                     if (e.type === 'charger') {
                         e.attackTimer -= dt;
                         if (e.attackTimer <= 0 && d < 320) {
@@ -1729,7 +1746,7 @@ window.SR = window.SR || {};
             if (this.phase !== 'element' || !this.elementChoices[index]) return;
             const el = this.elementChoices[index];
             this.elements.push(el.id);
-            this.setBanner('元素铭刻：' + el.icon + ' ' + el.name + '（' + el.status + '）', 2.0);
+            this.setBanner('元素铭刻：' + el.name + '（' + el.status + '）', 2.0);
             this.elementChoices = [];
             this.phase = 'playing';
             this.emit();
@@ -1745,7 +1762,7 @@ window.SR = window.SR || {};
             if (this.phase !== 'fusion' || !this.fusionChoices[index]) return;
             const f = this.fusionChoices[index];
             this.fusions.push(f.id);
-            this.setBanner('元素融合：' + f.icon + ' ' + f.name, 2.2);
+            this.setBanner('元素融合：' + f.name, 2.2);
             this.fusionChoices = [];
             this.phase = 'playing';
             this.emit();
