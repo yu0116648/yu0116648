@@ -23,15 +23,13 @@
                     <h2 class="block-title"><span>01</span> 选择角色</h2>
                     <div id="characterCards" class="char-grid"></div>
                 </div>
-                <div class="menu-row">
-                    <div class="menu-block">
-                        <h2 class="block-title"><span>02</span> 攻击类型</h2>
-                        <div id="modeCards" class="card-row two"></div>
-                    </div>
-                    <div class="menu-block">
-                        <h2 class="block-title"><span>03</span> 地牢主题</h2>
-                        <div id="themeCards" class="card-row two"></div>
-                    </div>
+                <div class="menu-block">
+                    <h2 class="block-title"><span>02</span> 攻击类型</h2>
+                    <div id="modeCards" class="card-row two"></div>
+                </div>
+                <div class="menu-block">
+                    <h2 class="block-title"><span>03</span> 选择地图（五张 · 难度递增）</h2>
+                    <div id="themeCards" class="theme-grid"></div>
                 </div>
                 <div class="menu-block seed-block">
                     <h2 class="block-title"><span>04</span> 世界种子</h2>
@@ -46,7 +44,7 @@
 
             <footer class="menu-footer">
                 <div class="rules-note">
-                    <span class="pill">8 项基础属性</span>
+                    <span class="pill">11 项属性 · 含攻击间隔卡</span>
                     <span class="pill">白 / 蓝 / 紫 / 红卡牌</span>
                     <span class="pill">5 / 15 级元素 · 7 / 14 级融合</span>
                     <span class="pill">无局外成长 · 无读档</span>
@@ -161,35 +159,25 @@
                         </div>
                     </div>
 
-                    <!-- 传送门 -->
-                    <div id="portalPanel" class="overlay-panel hidden">
+                    <!-- 房间 / 地图通关 -->
+                    <div id="stageClearPanel" class="overlay-panel hidden">
                         <div class="panel-card">
-                            <div class="panel-eyebrow">ROOM CLEARED · 选择下一房</div>
-                            <h2>选择下一房</h2>
-                            <p class="panel-desc">金色法阵为任务房、紫色领域为精英房、猩红结界为 Boss 房；进入 Boss 房的光门唯一且不可跳过，点击卡片或走进光门。</p>
-                            <div id="portalCards" class="portal-cards"></div>
-                        </div>
-                    </div>
-
-                    <!-- 每层 Boss 通关 -->
-                    <div id="floorClearPanel" class="overlay-panel hidden">
-                        <div class="panel-card">
-                            <div class="panel-eyebrow">FLOOR CLEARED</div>
-                            <h2 id="floorClearTitle">第 1 层通关</h2>
-                            <p class="panel-desc" id="floorClearDesc">击败层 Boss，回复 25% 生命后进入下一层；也可以就此结算。</p>
+                            <div class="panel-eyebrow" id="stageClearEyebrow">ROOM CLEARED</div>
+                            <h2 id="stageClearTitle">房间通关</h2>
+                            <p class="panel-desc" id="stageClearDesc">击败大 Boss，进入下一房继续挑战。</p>
                             <div class="panel-actions">
-                                <button id="floorEndBtn" class="btn ghost">结束并结算</button>
-                                <button id="nextFloorBtn" class="btn primary">进入第 2 层 →</button>
+                                <button id="stageEndBtn" class="btn ghost">结束并结算</button>
+                                <button id="stageNextBtn" class="btn primary">进入下一房 →</button>
                             </div>
                         </div>
                     </div>
 
-                    <!-- 通关选择 -->
+                    <!-- 全部地图通关 -->
                     <div id="victoryPanel" class="overlay-panel hidden">
                         <div class="panel-card">
-                            <div class="panel-eyebrow">BOSS DEFEATED</div>
+                            <div class="panel-eyebrow">ALL MAPS CLEARED · VICTORY</div>
                             <h2>你走出了星辉回廊</h2>
-                            <p class="panel-desc">可以就此结算，也可以带着当前构筑进入无尽轮回（难度逐轮递增，死亡仍然完全归零）。</p>
+                            <p class="panel-desc">五张地图全部通关！可以就此结算，也可以带着当前构筑进入无尽轮回（难度逐轮递增，死亡仍然完全归零）。</p>
                             <div class="panel-actions">
                                 <button id="endRunBtn" class="btn ghost">结束并结算</button>
                                 <button id="endlessBtn" class="btn primary">继续无尽挑战 →</button>

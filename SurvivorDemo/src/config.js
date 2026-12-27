@@ -20,6 +20,7 @@ window.SR = window.SR || {};
 
         player: {
             baseHp: 100,
+            hpPerLevel: 0.06,           // 每升 1 级 +6% 基础最大生命
             radius: 14,
             pickupRadius: 95,
             invuln: 0.65,
@@ -42,6 +43,9 @@ window.SR = window.SR || {};
             luck: 10,
             attackRange: 150,           // 缩小的自动攻击半径，需主动贴近怪物
             cdr: 0,
+            attackIntervalMult: 1.0,    // 攻击间隔系数，越小攻击越快
+            attackIntervalMultMin: 0.35,
+            attackIntervalCardFactor: 0.5, // 卡面增幅的 50% 用于缩减攻击间隔
             lifesteal: 0,               // 造成伤害时按比例吸血
             regen: 0,                   // 每秒按最大生命比例回血，上限 75% 最大生命
             normalSkillFactor: 0.75,
@@ -64,6 +68,8 @@ window.SR = window.SR || {};
             luck: { name: '幸运', format: 'int', cardBase: 10, desc: '提高抽取高品质卡牌概率' },
             attackRange: { name: '攻击范围', format: 'int', cardBase: 150, desc: '自动攻击可命中的距离' },
             cdr: { name: '冷却缩减', format: 'percent', cardBase: 0.10, desc: '缩短自动攻击间隔' },
+            attackIntervalMult: { name: '攻击间隔', format: 'percent', cardBase: 1.0,
+                desc: '降低攻击间隔系数（下限 35%），提升出手频率' },
             lifesteal: { name: '吸血', format: 'percent', cardBase: 0.06, desc: '击伤怪物回血，单次 ≤5%、全局累计 ≤20% 最大生命' },
             regen: { name: '回血', format: 'percent', cardBase: 0.02, desc: '每秒按最大生命比例回复，最多回至 75% 生命' },
         },
@@ -72,7 +78,8 @@ window.SR = window.SR || {};
         cards: {
             choicesPerLevel: 3,
             statKeys: ['baseDamage', 'skillDamage', 'critRate', 'critDamage', 'moveSpeed', 'luck',
-                'attackRange', 'cdr', 'lifesteal', 'regen'],
+                'attackRange', 'cdr', 'attackIntervalMult', 'lifesteal', 'regen'],
+            attackRangeSkipChance: 0.72, // 大幅降低「攻击范围」卡出现概率
             minIncrease: 0.10,
             maxIncrease: 0.50,
             luckBiasPerPoint: 0.005,
@@ -109,6 +116,8 @@ window.SR = window.SR || {};
             surgeMaxInterval: 64,
             maxOnScreen: 140,
             minPlayerDistance: 420,    // 刷怪点远离角色，避免突然贴脸承伤
+            waveSpawnRate: 1.7,        // 每波怪潮刷怪速率
+            waveDurationCap: 15,       // 单波最长时长，避免残怪拖住流程
         },
 
         enemies: {
@@ -117,7 +126,7 @@ window.SR = window.SR || {};
                 attackInterval: 1.1, radius: 13, color: '#7ad7ff',
             },
             archer: {
-                name: '弓手哥布林', hp: 46, speed: 100, damage: 4, xp: 14,
+                name: '弓手哥布林', hp: 46, speed: 64, damage: 4, xp: 14,
                 attackInterval: 2.5, projectileSpeed: 175, radius: 12,
                 keepDistance: 145, color: '#a2e07a',
             },
@@ -246,6 +255,7 @@ window.SR = window.SR || {};
 
         // 局内增益：遗物、卷轴、小游戏
         bonuses: {
+            chestRespawn: 32,       // 宝箱拾取后消失，冷却 32 秒重新刷新
             relics: [
                 { id: 'star_charm', name: '星辉护符', icon: '★', desc: '暴击率 +10%', stat: 'critRate', add: 0.10 },
                 { id: 'wind_boots', name: '疾风短靴', icon: '✧', desc: '移速 +12%', stat: 'moveSpeed', mult: 1.12 },
@@ -278,6 +288,12 @@ window.SR = window.SR || {};
             phase2HpRatio: 0.5,
             reinforceMin: 14,
             reinforceMax: 18,
+            // 5 波怪潮结束后先刷小 Boss，击败后再刷 5 波，最后刷大 Boss
+            mini: {
+                id: 'mini', name: '裂隙守卫', hp: 340, shield: 0, dr: 0.10,
+                speed: 68, radius: 24, attackInterval: 2.0, damage: 8,
+                color: '#ffb04f', mechanic: '小 Boss：环形弹幕，击败后开启第二波怪潮',
+            },
             templates: [
                 {
                     id: 'shield', name: '裂盾守卫', hp: 1450, shield: 560,
@@ -299,19 +315,46 @@ window.SR = window.SR || {};
         },
 
         dungeon: {
-            floors: 3,
-            roomsPerFloor: 2, // 每层第 1 房普通/任务/精英，第 2 房固定 Boss 房
+            floors: 5,              // 五张不同地图，难度递增
+            roomsPerMap: 2,         // 每张地图 2 房，逐房通关
+            wavesPerPhase: 5,       // 每阶段 5 波怪潮
             portalCount: 2,
+            mapOrder: ['hall', 'corridor', 'forge', 'frost', 'sanctum'],
             themes: {
-                open: {
-                    name: '晴空石厅', desc: '开阔明亮的石厅，中央石阵稀疏，适合拉扯',
-                    pillarScale: 0.95, peripheralRocks: 10,
+                hall: {
+                    id: 'hall', name: '晴空石厅', desc: '开阔明亮 · 中央双岩 · 稀疏石阵',
+                    feature: '标准怪潮 · 门槛最低', difficulty: 1.00,
+                    pillarScale: 0.95, peripheralRocks: 10, waveMult: 1.0,
+                    bossHpMult: 1.0, bossDamageMult: 1.0, rangedBias: 0, chargerBias: 0,
                     accent: '#7bdff2', floorTop: '#f4f0ff', floorBottom: '#dce6fb',
                 },
-                narrow: {
-                    name: '月影回廊', desc: '石阵更密集的回廊，适合范围与穿透',
-                    pillarScale: 1.18, peripheralRocks: 14,
+                corridor: {
+                    id: 'corridor', name: '月影回廊', desc: '密集石柱 · 窄道迂回 · 适合穿透',
+                    feature: '怪潮 +10% · 石柱更密', difficulty: 1.20,
+                    pillarScale: 1.18, peripheralRocks: 14, waveMult: 1.10,
+                    bossHpMult: 1.12, bossDamageMult: 1.08, rangedBias: 0.02, chargerBias: 0,
                     accent: '#b57cff', floorTop: '#eee7ff', floorBottom: '#d8d4f7',
+                },
+                forge: {
+                    id: 'forge', name: '熔岩熔炉', desc: '熔岩裂谷 · 对称石壁 · 高温压迫',
+                    feature: '冲锋怪增多 · 怪潮 +20%', difficulty: 1.45,
+                    pillarScale: 1.08, peripheralRocks: 12, waveMult: 1.20,
+                    bossHpMult: 1.25, bossDamageMult: 1.16, rangedBias: 0, chargerBias: 0.14,
+                    accent: '#ff9a62', floorTop: '#fff0e8', floorBottom: '#ffd8c2',
+                },
+                frost: {
+                    id: 'frost', name: '霜晶庭园', desc: '冰晶丛生 · 多柱散落 · 缓步压迫',
+                    feature: '远程稍多但移速低 · 怪潮 +30%', difficulty: 1.70,
+                    pillarScale: 1.12, peripheralRocks: 15, waveMult: 1.30,
+                    bossHpMult: 1.38, bossDamageMult: 1.24, rangedBias: 0.04, chargerBias: 0.04,
+                    accent: '#6dd8ff', floorTop: '#eefaff', floorBottom: '#cfe9fb',
+                },
+                sanctum: {
+                    id: 'sanctum', name: '星陨圣殿', desc: '四石拱卫 · 星轨结界 · 最终试炼',
+                    feature: '全怪种 · 怪潮 +45% · 大 Boss 强化', difficulty: 2.00,
+                    pillarScale: 1.22, peripheralRocks: 16, waveMult: 1.45,
+                    bossHpMult: 1.55, bossDamageMult: 1.32, rangedBias: 0.05, chargerBias: 0.10,
+                    accent: '#ffd54f', floorTop: '#f9f2ff', floorBottom: '#e4d6fb',
                 },
             },
             // 中央石阵模板（每套至少 2 块独立岩石），外围另有 10~14 块散布岩石

@@ -56,11 +56,20 @@ window.SR = window.SR || {};
         return Math.round(Math.min(C.cards.maxIncrease, Math.max(C.cards.minIncrease, inc)) * 100) / 100;
     };
 
-    /* 抽取三张属性卡：每张对应不同基础属性，只提升基础属性 */
+    /* 抽取三张属性卡：攻击范围爆率明显降低，攻击间隔卡按减幅生效 */
     SR.drawStatCards = function (rng, stats, luck, count) {
-        const keys = rng.shuffle(C.cards.statKeys.filter(function (k) {
-            return !(k === 'lifesteal' && stats.lifesteal >= C.stats.lifestealCap);
-        }));
+        let pool = C.cards.statKeys.filter(function (k) {
+            if (k === 'lifesteal' && stats.lifesteal >= C.stats.lifestealCap) return false;
+            if (k === 'attackIntervalMult' && stats.attackIntervalMult <= C.stats.attackIntervalMultMin + 0.01) return false;
+            if (k === 'attackRange' && rng.next() < C.cards.attackRangeSkipChance) return false;
+            return true;
+        });
+        if (pool.length < 3) {
+            pool = C.cards.statKeys.filter(function (k) {
+                return !(k === 'lifesteal' && stats.lifesteal >= C.stats.lifestealCap);
+            });
+        }
+        const keys = rng.shuffle(pool);
         const cards = [];
         const n = Math.min(count || C.cards.choicesPerLevel, keys.length);
         for (let i = 0; i < n; ++i) {
@@ -68,8 +77,14 @@ window.SR = window.SR || {};
             const meta = C.statMeta[key];
             const inc = SR.rollCardIncrease(rng, luck);
             const before = stats[key];
-            const delta = Math.max(meta.cardBase, before) * inc;
-            let after = before + delta;
+            let after = before;
+            if (key === 'attackIntervalMult') {
+                after = Math.max(C.stats.attackIntervalMultMin,
+                    Math.round(before * (1 - inc * C.stats.attackIntervalCardFactor) * 1000) / 1000);
+            } else {
+                const delta = Math.max(meta.cardBase, before) * inc;
+                after = before + delta;
+            }
             if (key === 'critRate') after = Math.min(C.stats.critRateCap, after);
             if (key === 'cdr') after = Math.min(C.stats.cdrCap, after);
             if (key === 'lifesteal') after = Math.min(C.stats.lifestealCap, after);
@@ -99,6 +114,7 @@ window.SR = window.SR || {};
     SR.formatStatDelta = function (key, delta) {
         const meta = C.statMeta[key];
         if (!meta) return '+' + delta;
+        if (key === 'attackIntervalMult') return '-' + (Math.round(-delta * 1000) / 10) + '%';
         if (meta.format === 'percent') return '+' + (Math.round(delta * 1000) / 10) + '%';
         if (meta.format === 'mult') return '+×' + delta.toFixed(2);
         return '+' + Math.round(delta);

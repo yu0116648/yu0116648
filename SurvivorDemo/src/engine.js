@@ -12,10 +12,13 @@ window.SR = window.SR || {};
             options = options || {};
             this.onChange = onChange || function () {};
             this.seedText = String(options.seed || '20261226');
+            const mapId = options.themeId && C.dungeon.themes[options.themeId]
+                ? options.themeId : C.dungeon.mapOrder[0];
             this.rng = SR.createRng(SR.hashSeed(this.seedText + '|' + (options.characterId || 'reginald')
-                + '|' + (options.themeId || 'open')));
+                + '|' + mapId));
             this.character = C.characters.find(function (c) { return c.id === options.characterId; }) || C.characters[0];
-            this.theme = C.dungeon.themes[options.themeId] || C.dungeon.themes.open;
+            this.theme = C.dungeon.themes[mapId];
+            this.map = this.theme;
 
             this.stats = Object.assign({}, C.stats);
             const talent = this.character.talentStats || {};
@@ -59,9 +62,16 @@ window.SR = window.SR || {};
             this.elementChoices = [];
             this.fusionChoices = [];
 
-            this.floor = 1;
+            this.mapIndex = Math.max(0, C.dungeon.mapOrder.indexOf(mapId));
+            this.floor = this.mapIndex + 1;
             this.roomInFloor = 1;
             this.roomType = 'combat';
+            this.stage = 'waves';               // waves -> mini_boss -> waves2 -> boss
+            this.wave = 1;
+            this.waveTimer = 0;
+            this.waveSpawned = 0;
+            this.waveTarget = 0;
+            this.chestRespawn = 0;
             this.roomTime = 0;
             this.runTime = 0;
             this.endlessCycle = 0;
@@ -88,24 +98,26 @@ window.SR = window.SR || {};
                 bossType: '', bossPhase: 0, shieldBroken: false, enraged: false, causeOfDeath: '',
             };
 
-            this.plan = this.buildFloorPlan();
-            this.roomType = this.plan[0][0];
+            this.roomType = this.roomKindFor();
             this.enterRoom(this.roomType, true);
         }
 
         /* ---------- 房间与地形 ---------- */
 
-        buildFloorPlan() {
-            const plan = [];
-            for (let f = 1; f <= C.dungeon.floors; ++f) {
-                // 每层第 1 房从战斗/任务/精英中按种子抽取，第 2 房固定为 Boss 房
-                const first = this.rng.pick(['combat', 'quest', 'elite']);
-                plan.push([first, 'boss']);
+        roomKindFor() {
+            // 每张地图 2 房：首房带任务或精英额外奖励，次房为纯战斗房
+            if (this.roomInFloor === 1) {
+                return this.mapIndex % 2 === 0 ? 'quest' : 'elite';
             }
-            return plan;
+            return 'combat';
+        }
+
+        mapDifficulty() {
+            return this.map.difficulty * (1 + this.endlessCycle * C.endless.difficultyPerCycle);
         }
 
         enterRoom(type, initial) {
+            this.theme = this.map;
             this.roomType = type;
             this.roomTime = 0;
             this.spawnAccumulator = 0;
@@ -120,6 +132,7 @@ window.SR = window.SR || {};
             this.quest = null;
             this.props = { chest: null, scroll: null, braziers: [], orb: null, orbGoal: null };
             this.zone = null;
+            this.chestRespawn = 0;
             this.buildObstacles();
 
             const w = C.canvas.roomWidth;
@@ -135,42 +148,106 @@ window.SR = window.SR || {};
 
             const cx = w / 2;
             const cy = h / 2;
-            if (type === 'boss') {
-                this.zone = {
-                    x: cx, y: cy, r: 320, type: 'boss', color: '#ff5d73',
-                    label: '第 ' + this.floor + ' 层 BOSS 结界',
-                };
-                this.startBoss();
-            } else if (type === 'quest') {
+            if (type === 'quest') {
                 this.zone = { x: cx, y: cy, r: 235, type: 'quest', color: '#ffbe4f', label: '任务法阵' };
                 this.setupQuest();
             } else if (type === 'elite') {
                 this.zone = { x: cx, y: cy, r: 210, type: 'elite', color: '#b57cff', label: '精英领域' };
                 this.spawnElite();
-                this.spawnElite();
             }
 
-            // 遗物宝箱 / 临时卷轴：按房间坐标确定性摆放
-            if (this.rng.chance(0.7)) {
-                const spot = this.findFreeSpot(t + 100, w - t - 100, t + 100, h - t - 100, 28);
-                if (spot) this.props.chest = { x: spot.x, y: spot.y, radius: 24, opened: false, label: '遗物宝箱' };
-            }
+            this.spawnChest();
             if (this.rng.chance(0.55)) {
                 const spot = this.findFreeSpot(t + 100, w - t - 100, t + 100, h - t - 100, 24);
                 if (spot) this.props.scroll = { x: spot.x, y: spot.y, radius: 18, taken: false, label: '增益卷轴' };
             }
 
-            const initialPack = type === 'boss' ? 0 : type === 'combat' ? (initial ? 3 : 4) : 2;
-            for (let i = 0; i < initialPack; ++i) this.spawnEnemyFromEdge(this.pickEnemyType());
-            this.setBanner(SR.ROOM_TYPES[type].icon + ' ' + SR.ROOM_TYPES[type].name, 1.6);
+            this.startPhase('waves');
+            this.setBanner(this.map.name + ' · 第 ' + this.roomInFloor + '/' + C.dungeon.roomsPerMap +
+                ' 房 · 第 1/' + C.dungeon.wavesPerPhase + ' 波怪潮', 1.8);
             this.emit();
+        }
+
+        spawnChest() {
+            const t = C.canvas.wallThickness;
+            const w = C.canvas.roomWidth;
+            const h = C.canvas.roomHeight;
+            const spot = this.findFreeSpot(t + 100, w - t - 100, t + 100, h - t - 100, 28);
+            if (spot) this.props.chest = { x: spot.x, y: spot.y, radius: 24, opened: false, label: '遗物宝箱' };
+        }
+
+        updateProps(dt) {
+            if (this.props.chest || this.chestRespawn <= 0) return;
+            this.chestRespawn -= dt;
+            if (this.chestRespawn <= 0) {
+                this.chestRespawn = 0;
+                this.spawnChest();
+                this.setBanner('遗物宝箱已重新刷新', 1.4);
+                this.emit();
+            }
+        }
+
+        startPhase(stage) {
+            this.stage = stage;
+            this.wave = 1;
+            this.startWave();
+        }
+
+        startWave() {
+            this.waveTimer = 0;
+            this.waveSpawned = 0;
+            this.spawnAccumulator = 0;
+            const n = C.dungeon.wavesPerPhase;
+            this.waveTarget = Math.max(4, Math.round((4 + this.wave * 1.6) *
+                this.map.waveMult * (1 + this.endlessCycle * 0.2)));
+            if (this.wave === 1 && this.stage === 'waves') {
+                this.setBanner(this.map.name + ' · 第 1/' + n + ' 波怪潮', 1.4);
+            } else {
+                this.setBanner('第 ' + this.wave + '/' + n + ' 波怪潮', 1.2);
+            }
+        }
+
+        updateWaves(dt) {
+            if (this.phase !== 'playing') return;
+            this.waveTimer += dt;
+            const rate = C.spawn.waveSpawnRate * this.map.waveMult;
+            this.spawnAccumulator += rate * dt;
+            while (this.spawnAccumulator >= 1 && this.waveSpawned < this.waveTarget) {
+                this.spawnAccumulator -= 1;
+                if (this.enemies.length >= C.spawn.maxOnScreen) break;
+                const elite = this.wave === C.dungeon.wavesPerPhase && this.rng.chance(0.14);
+                if (this.spawnEnemyFromEdge(this.pickEnemyType(), elite)) this.waveSpawned++;
+            }
+            if (this.waveSpawned >= this.waveTarget &&
+                (this.enemies.length === 0 || this.waveTimer >= C.spawn.waveDurationCap)) {
+                this.advanceWave();
+            }
+        }
+
+        advanceWave() {
+            if (this.wave < C.dungeon.wavesPerPhase) {
+                this.wave++;
+                this.startWave();
+                return;
+            }
+            this.startBoss(this.stage === 'waves');
         }
 
         buildObstacles() {
             const w = C.canvas.roomWidth;
             const h = C.canvas.roomHeight;
             const t = C.canvas.wallThickness;
-            const tpl = this.rng.pick(C.dungeon.templates);
+            const mapTemplates = {
+                hall: ['中央双岩', '三石鼎立', '双柱错岩'],
+                corridor: ['中轴岩壁', '石门双柱', '双柱错岩'],
+                forge: ['石门双柱', '中轴岩壁'],
+                frost: ['错落石群', '斜列碎石', '三石鼎立'],
+                sanctum: ['四石拱卫', '三石鼎立', '中央双岩'],
+            };
+            const pool = C.dungeon.templates.filter((t) => {
+                return (mapTemplates[this.map.id] || []).indexOf(t.name) >= 0;
+            });
+            const tpl = this.rng.pick(pool.length ? pool : C.dungeon.templates);
             const scale = this.theme.pillarScale;
             const rocks = tpl.rects.map((r) => {
                 const rw = r[2] * w * scale;
@@ -231,53 +308,32 @@ window.SR = window.SR || {};
             return null;
         }
 
-        generateNextRoomOptions() {
-            const curIdx = this.roomInFloor - 1;
-            const slots = this.plan[this.floor - 1] || [];
-            const nextIdx = curIdx + 1;
-            if (nextIdx < slots.length) {
-                // 下一房是 Boss 房时只给唯一光门，避免跳过 Boss
-                if (slots[nextIdx] === 'boss') return ['boss'];
-                const options = [slots[nextIdx]];
-                const alternatives = ['combat', 'quest', 'elite'].filter(function (t) { return t !== slots[nextIdx]; });
-                options.push(this.rng.pick(alternatives));
-                return options.slice(0, C.dungeon.portalCount);
-            }
-            // 兜底：若非 Boss 房清空了本层最后一房，指向下一层首房或本层 Boss
-            if (this.floor < C.dungeon.floors) return [this.plan[this.floor][0]];
-            return ['boss'];
-        }
-
-        spawnPortals() {
-            const types = this.generateNextRoomOptions();
-            const w = C.canvas.roomWidth;
-            const h = C.canvas.roomHeight;
-            const single = types.length === 1;
-            this.portals = types.map(function (type, i) {
-                const x = single ? w * 0.5 : w * (i === 0 ? 0.36 : 0.64);
-                let y = h * 0.24;
-                if (this.insideObstacle(x, y, 34)) y = h * 0.16;
-                return { x: x, y: y, radius: single && type === 'boss' ? 46 : 38, type: type };
-            }, this);
-            this.phase = 'portal';
-            this.notice = single && types[0] === 'boss'
-                ? 'BOSS 结界已开启，点击进入第 ' + this.floor + ' 层最终决战'
-                : '房间已清空，选择下一房';
-            this.emit();
-        }
-
-        choosePortal(index) {
-            if (this.phase !== 'portal' || !this.portals[index]) return;
-            const type = this.portals[index].type;
-            this.portals = [];
-            if (this.roomInFloor >= C.dungeon.roomsPerFloor) {
-                this.floor++;
-                this.roomInFloor = 1;
-            } else {
-                this.roomInFloor++;
-            }
+        nextRoom() {
+            if (this.phase !== 'room_clear') return;
+            this.roomInFloor++;
+            this.player.hp = Math.min(this.player.maxHp,
+                this.player.hp + Math.round(this.player.maxHp * 0.15));
             this.phase = 'playing';
-            this.enterRoom(type, false);
+            this.roomType = this.roomKindFor();
+            this.enterRoom(this.roomType, false);
+        }
+
+        nextMap() {
+            if (this.phase !== 'map_clear') return;
+            this.mapIndex++;
+            if (this.mapIndex >= C.dungeon.floors) {
+                this.continueEndless();
+                return;
+            }
+            this.floor = this.mapIndex + 1;
+            this.roomInFloor = 1;
+            this.map = C.dungeon.themes[C.dungeon.mapOrder[this.mapIndex]];
+            this.player.hp = Math.min(this.player.maxHp,
+                this.player.hp + Math.round(this.player.maxHp * 0.25));
+            this.phase = 'playing';
+            this.roomType = this.roomKindFor();
+            this.enterRoom(this.roomType, false);
+            this.setBanner('新地图：' + this.map.name + ' · 难度 ×' + this.mapDifficulty().toFixed(2), 2.4);
         }
 
         /* ---------- 任务（替代随机事件） ---------- */
@@ -338,27 +394,40 @@ window.SR = window.SR || {};
 
         /* ---------- Boss ---------- */
 
-        startBoss() {
-            const templates = C.boss.templates;
-            const t = templates[Math.floor(this.rng.next() * templates.length)];
+        startBoss(mini) {
+            const t = mini ? C.boss.mini
+                : C.boss.templates[Math.floor(this.rng.next() * C.boss.templates.length)];
+            this.stage = mini ? 'mini_boss' : 'boss';
             this.statsRuntime.bossType = t.name;
-            const floorHp = C.boss.baseHpScale + (this.floor - 1) * C.boss.hpPerFloor;
-            const hpMult = floorHp * this.timeScale().hp * (1 + this.endlessCycle * C.endless.bossHpPerCycle);
-            const damageScale = 1 + (this.floor - 1) * C.boss.damagePerFloor;
+            const timeHp = 1 + this.runTime / 60 * C.scaling.hpPerMinute;
+            const hpMult = mini
+                ? this.mapDifficulty() * timeHp * (1 + this.endlessCycle * C.endless.bossHpPerCycle)
+                : C.boss.baseHpScale * (1 + this.mapIndex * C.boss.hpPerFloor) * this.map.bossHpMult *
+                  timeHp * (1 + this.endlessCycle * C.endless.bossHpPerCycle);
+            const damageScale = mini
+                ? this.map.bossDamageMult * (1 + this.endlessCycle * C.endless.difficultyPerCycle)
+                : this.map.bossDamageMult * (1 + this.mapIndex * C.boss.damagePerFloor) *
+                  (1 + this.endlessCycle * C.endless.difficultyPerCycle);
             const maxHp = Math.round(t.hp * hpMult);
-            const cx = this.zone.x;
-            const cy = this.zone.y;
+            const cx = C.canvas.roomWidth / 2;
+            const cy = C.canvas.roomHeight / 2;
+            this.zone = {
+                x: cx, y: cy, r: mini ? 240 : 320, type: 'boss',
+                color: mini ? '#ffb04f' : '#ff5d73',
+                label: mini ? '小 BOSS 领域' : '大 BOSS 结界',
+            };
             this.boss = {
-                isBoss: true, template: t, x: cx, y: cy - 120, radius: t.radius,
+                isBoss: true, isMiniBoss: !!mini, template: t, x: cx, y: cy - 120, radius: t.radius,
                 hp: maxHp, maxHp: maxHp,
                 damageScale: damageScale,
-                shield: Math.round((t.shield || 0) * floorHp),
-                maxShield: Math.round((t.shield || 0) * floorHp),
+                shield: Math.round((t.shield || 0) * hpMult),
+                maxShield: Math.round((t.shield || 0) * hpMult),
                 phase: 1, enraged: false, attackTimer: 1.4, homingTimer: t.homingInterval || 999,
-                summonTimer: 12, brokenTimer: 0, drDownTimer: 0, facing: Math.PI / 2,
+                summonTimer: mini ? 999 : 12, brokenTimer: 0, drDownTimer: 0, facing: Math.PI / 2,
                 status: this.makeStatus(), hitFlash: 0,
             };
-            this.setBanner('♛ 第 ' + this.floor + ' 层 · ' + t.name + ' · ' + t.mechanic, 2.6);
+            this.setBanner((mini ? '⚠ 小 BOSS · ' : '♛ 大 BOSS · ') + t.name + ' · ' + t.mechanic, 2.6);
+            this.emit();
         }
 
         updateBoss(dt) {
@@ -371,12 +440,13 @@ window.SR = window.SR || {};
             if (b.maxShield > 0 && b.brokenTimer <= 0 && b.shield < b.maxShield) {
                 b.shield = Math.min(b.maxShield, b.shield + t.shieldRegen * dt);
             }
-            if (!b.enraged && this.roomTime >= C.boss.enrageTime * C.demoScale.bossEnrageTime) {
+            if (!b.isMiniBoss && !b.enraged && this.roomTime >= C.boss.enrageTime * C.demoScale.bossEnrageTime) {
                 b.enraged = true;
                 this.statsRuntime.enraged = true;
                 this.setBanner('Boss 狂暴！', 1.8);
             }
-            if (b.phase === 1 && (this.roomTime >= C.boss.phase2Time || b.hp / b.maxHp <= t.phase2HpRatio)) {
+            if (!b.isMiniBoss && b.phase === 1 &&
+                (this.roomTime >= C.boss.phase2Time || b.hp / b.maxHp <= t.phase2HpRatio)) {
                 b.phase = 2;
                 this.statsRuntime.bossPhase = 2;
                 this.setBanner('Boss 进入阶段 2', 1.8);
@@ -413,17 +483,19 @@ window.SR = window.SR || {};
                     }
                 }
             }
-            b.summonTimer -= dt;
-            if (b.summonTimer <= 0) {
-                b.summonTimer = this.rng.range(t.reinforceMin || 14, t.reinforceMax || 18);
-                const count = b.enraged && C.boss.enrageReinforceHalf !== false ? 2 : 3;
-                for (let i = 0; i < count; ++i) this.spawnEnemyFromEdge('slime');
+            if (!b.isMiniBoss) {
+                b.summonTimer -= dt;
+                if (b.summonTimer <= 0) {
+                    b.summonTimer = this.rng.range(t.reinforceMin || 14, t.reinforceMax || 18);
+                    const count = b.enraged && C.boss.enrageReinforceHalf !== false ? 2 : 3;
+                    for (let i = 0; i < count; ++i) this.spawnEnemyFromEdge('slime');
+                }
             }
         }
 
         bossAttack(b) {
             const t = b.template;
-            const n = b.phase === 2 ? 14 : 10;
+            const n = b.isMiniBoss ? 8 : (b.phase === 2 ? 14 : 10);
             const base = Math.atan2(this.player.y - b.y, this.player.x - b.x);
             for (let i = 0; i < n; ++i) {
                 if (i === Math.floor(n / 2)) continue; // 留出可穿行缺口
@@ -436,33 +508,34 @@ window.SR = window.SR || {};
         finishBoss() {
             if (!this.boss) return;
             const name = this.boss.template.name;
+            const mini = this.boss.isMiniBoss;
             this.boss = null;
             this.enemies = [];
             this.projectiles = this.projectiles.filter(function (p) { return p.friendly; });
-            this.setBanner('♛ 第 ' + this.floor + ' 层 ' + name + ' 已击败！', 2.4);
-            this.gainXp(120 * this.floor * (1 + this.endlessCycle * C.endless.difficultyPerCycle));
-            this.phase = this.floor < C.dungeon.floors ? 'floor_clear' : 'victory_choice';
+            if (mini) {
+                this.zone = null;
+                this.startPhase('waves2');
+                this.setBanner('小 Boss「' + name + '」已击败 · 开启第二波 5 波怪潮！', 2.4);
+                this.emit();
+                return;
+            }
+            this.gainXp(140 * this.floor * (1 + this.endlessCycle * C.endless.difficultyPerCycle));
+            this.setBanner('♛ 大 Boss「' + name + '」已击败！', 2.4);
+            if (this.roomInFloor < C.dungeon.roomsPerMap) this.phase = 'room_clear';
+            else if (this.mapIndex < C.dungeon.floors - 1) this.phase = 'map_clear';
+            else this.phase = 'victory_choice';
             this.emit();
-        }
-
-        nextFloor() {
-            if (this.phase !== 'floor_clear') return;
-            this.floor++;
-            this.roomInFloor = 1;
-            this.player.hp = Math.min(this.player.maxHp,
-                this.player.hp + Math.round(this.player.maxHp * 0.25));
-            this.phase = 'playing';
-            this.enterRoom(this.plan[this.floor - 1][0], false);
         }
 
         continueEndless() {
             this.endlessCycle++;
+            this.mapIndex = 0;
             this.floor = 1;
             this.roomInFloor = 1;
-            this.plan = this.buildFloorPlan();
-            this.roomType = this.plan[0][0];
+            this.map = C.dungeon.themes[C.dungeon.mapOrder[0]];
             this.phase = 'playing';
             this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.3));
+            this.roomType = this.roomKindFor();
             this.enterRoom(this.roomType, false);
         }
 
@@ -478,26 +551,28 @@ window.SR = window.SR || {};
 
         timeScale() {
             const m = this.runTime / 60;
+            const diff = this.mapDifficulty();
             return {
-                hp: 1 + C.scaling.hpPerMinute * m,
-                speed: Math.min(C.scaling.speedCap, 1 + C.scaling.speedPerMinute * m),
-                damage: Math.min(C.scaling.damageCap, 1 + C.scaling.damagePerMinute * m) * this.endlessDifficulty(),
+                hp: (1 + C.scaling.hpPerMinute * m) * diff,
+                speed: Math.min(C.scaling.speedCap, 1 + C.scaling.speedPerMinute * m) * (1 + (diff - 1) * 0.35),
+                damage: (Math.min(C.scaling.damageCap, 1 + C.scaling.damagePerMinute * m)) * diff,
             };
         }
 
         availableEnemyTypes() {
             const list = ['slime'];
-            if (this.runTime >= C.enemies.timeUnlock.archer) list.push('archer');
-            if (this.runTime >= C.enemies.timeUnlock.charger) list.push('charger');
+            if (this.runTime >= C.enemies.timeUnlock.archer || this.mapIndex >= 3) list.push('archer');
+            if (this.runTime >= C.enemies.timeUnlock.charger || this.mapIndex >= 2) list.push('charger');
             return list;
         }
 
         pickEnemyType() {
-            const list = this.availableEnemyTypes();
-            if (list.length > 1 && this.rng.next() < C.spawn.rangedRatio && list.indexOf('archer') >= 0) {
-                return 'archer'; // 远程怪比例降低
-            }
-            return this.rng.pick(list);
+            const roll = this.rng.next();
+            const ranged = C.spawn.rangedRatio + this.map.rangedBias;
+            const charger = this.map.chargerBias;
+            if (roll < ranged && this.availableEnemyTypes().indexOf('archer') >= 0) return 'archer';
+            if (roll < ranged + charger && this.availableEnemyTypes().indexOf('charger') >= 0) return 'charger';
+            return this.rng.pick(this.availableEnemyTypes());
         }
 
         spawnRate() {
@@ -604,7 +679,7 @@ window.SR = window.SR || {};
             const scroll = this.scrolls.find(function (s) { return s.def.cooldownMult; });
             const scrollFactor = scroll ? scroll.def.cooldownMult : 1;
             const contractFactor = this.contract ? C.contract.cooldownMult : 1;
-            return C.player.attackInterval * cdFactor * scrollFactor * contractFactor;
+            return C.player.attackInterval * this.stats.attackIntervalMult * cdFactor * scrollFactor * contractFactor;
         }
 
         elementForHit() {
@@ -1226,7 +1301,8 @@ window.SR = window.SR || {};
 
             const chest = this.props.chest;
             if (chest && !chest.opened && dist(chest, p) < chest.radius + p.radius + 14) {
-                chest.opened = true;
+                this.props.chest = null; // 拾取后消失，冷却结束再刷新
+                this.chestRespawn = C.bonuses.chestRespawn;
                 this.openRelic(chest);
             }
             const scroll = this.props.scroll;
@@ -1268,6 +1344,8 @@ window.SR = window.SR || {};
             if (relic.hpAdd) {
                 this.player.maxHp += relic.hpAdd;
                 this.player.hp = Math.min(this.player.maxHp, this.player.hp + relic.hpAdd);
+                this.lifestealBudget = Math.min(this.player.maxHp * C.stats.lifestealCardBudget,
+                    this.lifestealBudget + relic.hpAdd * C.stats.lifestealCardBudget);
             }
             if (relic.stat) {
                 const before = this.stats[relic.stat];
@@ -1292,6 +1370,15 @@ window.SR = window.SR || {};
 
         /* ---------- 升级、抽卡、元素、融合、单法术契约 ---------- */
 
+        increaseMaxHpOnLevel() {
+            const gain = Math.round(Math.round(C.player.baseHp * this.character.hpMult) * C.player.hpPerLevel);
+            this.player.maxHp += gain;
+            this.player.hp = Math.min(this.player.maxHp, this.player.hp + gain);
+            // 吸血全局额度按最大生命的 20% 同步增长
+            this.lifestealBudget = Math.min(this.player.maxHp * C.stats.lifestealCardBudget,
+                this.lifestealBudget + gain * C.stats.lifestealCardBudget);
+        }
+
         gainXp(amount) {
             if (this.phase === 'result') return;
             this.player.xp += amount;
@@ -1299,6 +1386,7 @@ window.SR = window.SR || {};
                 this.player.xp -= this.player.nextXp;
                 this.player.level++;
                 this.player.nextXp = SR.xpForLevel(this.player.level);
+                this.increaseMaxHpOnLevel();
                 this.spellLevel++;
                 // 不强制弹窗打断游戏：在右上角悬浮窗累积待领取选择
                 this.pendingChoices.push({ type: 'upgrade', context: 'level' });
@@ -1410,22 +1498,13 @@ window.SR = window.SR || {};
             this.updatePlayer(dt);
             this.updateScrolls(dt);
             this.updateAutoAttack(dt);
-            this.updateSpawner(dt);
+            if (this.stage === 'waves' || this.stage === 'waves2') this.updateWaves(dt);
             this.updateEnemies(dt);
             if (this.boss) this.updateBoss(dt);
             this.updateProjectiles(dt);
             this.updatePickups(dt);
             this.updateQuest(dt);
-            this.checkRoomCompletion(dt);
-        }
-
-        checkRoomCompletion(dt) {
-            if (this.boss || this.phase !== 'playing') return;
-            if (this.roomType === 'boss') return;
-            if (this.roomTime < 2) return;
-            if (this.enemies.length === 0 && this.surge === null && this.spawnAccumulator < 1) {
-                this.spawnPortals();
-            }
+            this.updateProps(dt);
         }
 
         updateEffects(dt) {

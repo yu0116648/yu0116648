@@ -22,7 +22,7 @@ window.SR = window.SR || {};
         constructor() {
             this.selectedChar = C.characters[0].id;
             this.selectedMode = C.characters[0].attackType;
-            this.selectedTheme = 'open';
+            this.selectedTheme = 'hall';
             this.game = null;
             this.renderer = new SR.Renderer($('canvas'));
             this.lastPhase = '';
@@ -95,16 +95,18 @@ window.SR = window.SR || {};
 
             const themeWrap = $('themeCards');
             themeWrap.innerHTML = '';
-            Object.keys(C.dungeon.themes).forEach((key) => {
+            const mapIcons = { hall: '◈', corridor: '☾', forge: '♨', frost: '❄', sanctum: '✧' };
+            C.dungeon.mapOrder.forEach((key, idx) => {
                 const th = C.dungeon.themes[key];
                 const btn = document.createElement('button');
                 btn.className = 'pick-card' + (key === this.selectedTheme ? ' selected' : '');
                 btn.style.setProperty('--accent', th.accent);
                 btn.innerHTML =
-                    '<div class="pick-head"><div class="pick-icon">' + (key === 'open' ? '◈' : '☾') + '</div>' +
-                    '<div><div class="pick-name">' + th.name + '</div>' +
-                    '<div class="pick-title">' + (key === 'open' ? '石阵稀疏' : '石阵密集') + '</div></div></div>' +
-                    '<p class="pick-desc">' + th.desc + '</p>';
+                    '<div class="pick-head"><div class="pick-icon">' + (mapIcons[key] || '◈') + '</div>' +
+                    '<div><div class="pick-name">' + (idx + 1) + '. ' + th.name + '</div>' +
+                    '<div class="pick-title">难度 ×' + th.difficulty.toFixed(2) + '</div></div></div>' +
+                    '<p class="pick-desc">' + th.desc + '</p>' +
+                    '<div class="pick-title" style="margin-top:6px">' + th.feature + '</div>';
                 btn.addEventListener('click', () => {
                     this.selectedTheme = key;
                     this.buildMenu();
@@ -283,8 +285,12 @@ window.SR = window.SR || {};
                 this.lastPhase = '';
                 this.syncPanels();
             });
-            $('floorEndBtn').addEventListener('click', () => this.game && this.game.finishRun(true));
-            $('nextFloorBtn').addEventListener('click', () => this.game && this.game.nextFloor());
+            $('stageEndBtn').addEventListener('click', () => this.game && this.game.finishRun(true));
+            $('stageNextBtn').addEventListener('click', () => {
+                if (!this.game) return;
+                if (this.game.phase === 'room_clear') this.game.nextRoom();
+                else if (this.game.phase === 'map_clear') this.game.nextMap();
+            });
             $('endRunBtn').addEventListener('click', () => this.game && this.game.finishRun(true));
             $('endlessBtn').addEventListener('click', () => this.game && this.game.continueEndless());
         }
@@ -310,14 +316,13 @@ window.SR = window.SR || {};
 
         syncPanels() {
             const g = this.game;
-            ['upgradePanel', 'elementPanel', 'fusionPanel', 'portalPanel', 'floorClearPanel', 'victoryPanel', 'pausePanel']
+            ['upgradePanel', 'elementPanel', 'fusionPanel', 'stageClearPanel', 'victoryPanel', 'pausePanel']
                 .forEach(function (id) { $(id).classList.add('hidden'); });
             if (!g) return;
             if (g.phase === 'upgrade') this.renderUpgradePanel(g);
             else if (g.phase === 'element') this.renderElementPanel(g);
             else if (g.phase === 'fusion') this.renderFusionPanel(g);
-            else if (g.phase === 'portal') this.renderPortalPanel(g);
-            else if (g.phase === 'floor_clear') this.renderFloorClearPanel(g);
+            else if (g.phase === 'room_clear' || g.phase === 'map_clear') this.renderStageClearPanel(g);
             else if (g.phase === 'victory_choice') $('victoryPanel').classList.remove('hidden');
             else if (g.phase === 'result') { this.showScreen('result'); this.renderResult(g); }
             else if (g.paused) $('pausePanel').classList.remove('hidden');
@@ -389,35 +394,19 @@ window.SR = window.SR || {};
             $('fusionPanel').classList.remove('hidden');
         }
 
-        renderPortalPanel(g) {
-            const wrap = $('portalCards');
-            wrap.innerHTML = '';
-            g.portals.forEach((portal, i) => {
-                const info = SR.ROOM_TYPES[portal.type];
-                const btn = document.createElement('button');
-                btn.className = 'portal-card';
-                btn.style.setProperty('--accent', info.color);
-                const sub = portal.type === 'quest' ? '金色任务法阵 · 完成任务可额外抽卡'
-                    : portal.type === 'elite' ? '紫色精英领域 · 高风险高经验'
-                    : portal.type === 'boss' ? '猩红 Boss 结界 · 第 ' + g.floor + ' 层最终决战（不可跳过）'
-                    : '自然刷怪 + 怪潮，清场后选门';
-                btn.innerHTML =
-                    '<div class="portal-glyph">' + info.icon + '</div>' +
-                    '<div class="portal-name">' + info.name + '</div>' +
-                    '<div class="portal-sub">' + sub + '</div>' +
-                    '<div class="portal-sub" style="margin-top:10px;color:' + info.color + '">按 ' + (i + 1) + ' 或走进光门</div>';
-                btn.addEventListener('click', () => g.choosePortal(i));
-                wrap.appendChild(btn);
-            });
-            $('portalPanel').classList.remove('hidden');
-        }
-
-        renderFloorClearPanel(g) {
-            $('floorClearTitle').textContent = '第 ' + g.floor + ' 层通关';
-            $('floorClearDesc').textContent = '已击败层 Boss「' + (g.statsRuntime.bossType || '未知') +
-                '」，回复 25% 生命后进入第 ' + (g.floor + 1) + ' 层；也可以就此结算。';
-            $('nextFloorBtn').textContent = '进入第 ' + (g.floor + 1) + ' 层 →';
-            $('floorClearPanel').classList.remove('hidden');
+        renderStageClearPanel(g) {
+            const mapClear = g.phase === 'map_clear';
+            const nextMap = C.dungeon.themes[C.dungeon.mapOrder[g.mapIndex + 1]];
+            $('stageClearEyebrow').textContent = mapClear ? 'MAP CLEARED · 新地图' : 'ROOM CLEARED · 下一房';
+            $('stageClearTitle').textContent = mapClear
+                ? '「' + g.map.name + '」已通关' : '第 ' + g.roomInFloor + '/' + C.dungeon.roomsPerMap + ' 房通关';
+            $('stageClearDesc').textContent = mapClear
+                ? '击败大 Boss「' + (g.statsRuntime.bossType || '未知') + '」，回复 25% 生命后刷新新地图「' +
+                  (nextMap ? nextMap.name : '晴空石厅') + '」（难度 ×' + (nextMap ? nextMap.difficulty.toFixed(2) : '1.00') +
+                  '）；也可以就此结算。'
+                : '击败大 Boss「' + (g.statsRuntime.bossType || '未知') + '」，回复 15% 生命后进入本图下一房。';
+            $('stageNextBtn').textContent = mapClear ? '刷新下一张地图 →' : '进入下一房 →';
+            $('stageClearPanel').classList.remove('hidden');
         }
 
         renderResult(g) {
@@ -491,15 +480,25 @@ window.SR = window.SR || {};
             $('xpText').textContent = Math.floor(p.xp) + ' / ' + p.nextXp + ' XP';
 
             const cyclePrefix = g.endlessCycle > 0 ? '无尽第 ' + g.endlessCycle + ' 轮 · ' : '';
-            const roomInfo = cyclePrefix + '第 ' + g.floor + '/' + C.dungeon.floors + ' 层 · 第 '
-                + g.roomInFloor + '/' + C.dungeon.roomsPerFloor + ' 房';
-            const nextType = (g.plan[g.floor - 1] || [])[g.roomInFloor];
-            $('hudFloor').textContent = nextType === 'boss'
-                ? roomInfo + ' · 下一房 BOSS'
-                : roomInfo;
-            const info = SR.ROOM_TYPES[g.roomType];
-            $('hudRoomType').textContent = info.icon + ' ' + info.name;
-            $('hudRoomType').style.color = info.color;
+            $('hudFloor').textContent = cyclePrefix + '地图 ' + g.floor + '/' + C.dungeon.floors +
+                ' · ' + g.map.name + ' · ' + g.roomInFloor + '/' + C.dungeon.roomsPerMap + ' 房' +
+                '（难度 ×' + g.mapDifficulty().toFixed(2) + '）';
+            const n = C.dungeon.wavesPerPhase;
+            let stageText = '';
+            let stageColor = '#6fb8ff';
+            if (g.stage === 'waves' || g.stage === 'waves2') {
+                const prefix = g.stage === 'waves' ? '第一波段' : '第二波段';
+                stageText = '⚔ ' + prefix + ' · 第 ' + g.wave + '/' + n + ' 波怪潮' +
+                    '（' + Math.min(g.waveSpawned, g.waveTarget) + '/' + g.waveTarget + '）';
+            } else if (g.stage === 'mini_boss') {
+                stageText = '⚠ 小 BOSS · ' + (g.boss ? g.boss.template.name : '');
+                stageColor = '#ffb04f';
+            } else {
+                stageText = '♛ 大 BOSS · ' + (g.boss ? g.boss.template.name : '');
+                stageColor = '#ff5d73';
+            }
+            $('hudRoomType').textContent = stageText;
+            $('hudRoomType').style.color = stageColor;
 
             const questEl = $('hudQuest');
             if (g.quest && !g.quest.done) {
@@ -537,11 +536,12 @@ window.SR = window.SR || {};
                 const b = g.boss;
                 const t = b.template;
                 bossHud.classList.remove('hidden');
-                $('bossName').textContent = t.name;
-                $('bossPhase').textContent = '阶段 ' + b.phase;
+                $('bossName').textContent = (b.isMiniBoss ? '小 BOSS · ' : '大 BOSS · ') + t.name;
+                $('bossPhase').textContent = b.isMiniBoss ? '小 Boss' : '阶段 ' + b.phase;
                 const enrageAt = C.boss.enrageTime * C.demoScale.bossEnrageTime;
                 const enrageEl = $('bossEnrage');
-                if (b.enraged) { enrageEl.textContent = '已狂暴'; enrageEl.classList.remove('hidden'); }
+                if (b.isMiniBoss) { enrageEl.textContent = '击败后开启第二波段'; enrageEl.classList.remove('hidden'); }
+                else if (b.enraged) { enrageEl.textContent = '已狂暴'; enrageEl.classList.remove('hidden'); }
                 else { enrageEl.textContent = '狂暴 ' + Math.ceil(enrageAt - g.roomTime) + 's'; enrageEl.classList.remove('hidden'); }
                 $('bossHpFill').style.width = clamp(b.hp / b.maxHp * 100, 0, 100) + '%';
                 $('bossHpText').textContent = Math.ceil(b.hp) + ' / ' + b.maxHp;
@@ -571,7 +571,8 @@ window.SR = window.SR || {};
                 pendingEl.classList.remove('hidden');
             } else pendingEl.classList.add('hidden');
 
-            $('bottomInfo').textContent = g.phase === 'portal' ? '选择传送门继续'
+            $('bottomInfo').textContent = g.phase === 'room_clear' ? '房间通关 · 进入下一房'
+                : g.phase === 'map_clear' ? '地图通关 · 刷新新地图'
                 : g.phase === 'upgrade' ? '选择属性卡'
                 : g.phase === 'element' ? '选择元素'
                 : g.phase === 'fusion' ? '选择元素融合'
@@ -594,8 +595,8 @@ window.SR = window.SR || {};
             for (const c of g.cards) cardDeltas[c.statKey] = (cardDeltas[c.statKey] || 0) + c.delta;
             $('statList').innerHTML = C.cards.statKeys.map(function (key) {
                 const meta = C.statMeta[key];
-                const delta = cardDeltas[key] ? '<span class="sdelta">+' +
-                    SR.formatStatDelta(key, cardDeltas[key]).replace('+', '') + '</span>' : '';
+                const delta = cardDeltas[key]
+                    ? '<span class="sdelta">' + SR.formatStatDelta(key, cardDeltas[key]) + '</span>' : '';
                 return '<div class="stat-row"><span class="sname">' + meta.name + '</span>' +
                     '<span class="sval">' + SR.formatStat(key, s[key]) + '</span>' + delta + '</div>';
             }).join('');

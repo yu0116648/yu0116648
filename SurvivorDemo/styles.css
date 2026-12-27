@@ -133,6 +133,7 @@ kbd {
 .char-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .card-row { display: flex; gap: 12px; }
 .card-row.two > * { flex: 1; }
+.theme-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 
 .pick-card {
     --accent: var(--purple);
@@ -582,6 +583,7 @@ kbd {
 }
 @media (max-width: 860px) {
     .char-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .theme-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .char-portrait { width: 44px; height: 52px; }
     .menu-row, .result-columns { grid-template-columns: 1fr; }
     .hud-top { grid-template-columns: 1fr; }
@@ -592,7 +594,7 @@ kbd {
     .menu-screen { padding: 12px 8px; }
     .menu-shell { padding: 18px 14px; border-radius: 18px; }
     .game-title { font-size: 34px; }
-    .char-grid, .choice-cards.four { grid-template-columns: minmax(0, 1fr); }
+    .char-grid, .choice-cards.four, .theme-grid { grid-template-columns: minmax(0, 1fr); }
     .char-portrait { width: 54px; height: 60px; }
     .pending-float { position: fixed; top: 10px; right: 10px; z-index: 15; }
     .menu-row, .menu-footer { flex-direction: column; align-items: stretch; }

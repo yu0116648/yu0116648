@@ -124,7 +124,8 @@ window.SR = window.SR || {};
             const pulse = 1 + Math.sin(this.time * 2.6) * 0.035;
             ctx.save();
             ctx.translate(z.x, z.y);
-            ctx.fillStyle = z.type === 'boss' ? 'rgba(255, 93, 115, 0.14)'
+            ctx.fillStyle = z.type === 'boss' ? (z.color === '#ffb04f'
+                ? 'rgba(255, 176, 79, 0.14)' : 'rgba(255, 93, 115, 0.14)')
                 : z.type === 'quest' ? 'rgba(255, 190, 79, 0.15)' : 'rgba(181, 124, 255, 0.14)';
             ctx.beginPath(); ctx.arc(0, 0, z.r * pulse, 0, Math.PI * 2); ctx.fill();
 
@@ -158,8 +159,9 @@ window.SR = window.SR || {};
                     const px = Math.cos(a) * z.r * 1.02;
                     const py = Math.sin(a) * z.r * 1.02;
                     const fh = 20 + Math.sin(this.time * 7 + i) * 7;
-                    ctx.shadowColor = '#ff5d73'; ctx.shadowBlur = 16;
-                    ctx.fillStyle = 'rgba(255, 93, 115, 0.85)';
+                    ctx.shadowColor = z.color; ctx.shadowBlur = 16;
+                    ctx.fillStyle = z.color === '#ffb04f'
+                        ? 'rgba(255, 176, 79, 0.85)' : 'rgba(255, 93, 115, 0.85)';
                     ctx.beginPath();
                     ctx.moveTo(px - 7, py);
                     ctx.quadraticCurveTo(px, py - fh, px + 7, py);

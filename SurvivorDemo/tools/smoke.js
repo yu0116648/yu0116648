@@ -32,8 +32,8 @@ assert(baseStats.critDamage === 1.5, 'initial crit damage multiplier');
 assert(expectedNormal < C.enemies.slime.hp && expectedNormal > C.enemies.slime.hp * 0.4,
     'initial damage needs multiple hits to kill a basic slime');
 assert(C.stats.attackRange <= 160 && C.stats.attackRange >= 120, 'compact attack range');
-assert(Object.keys(C.statMeta).length === 10, '8 base attributes plus lifesteal and regen');
-const dmg = new SR.Game({ seed: 'dmg', characterId: 'reginald', themeId: 'open' });
+assert(Object.keys(C.statMeta).length === 11, '8 base attributes plus lifesteal, regen and attack interval');
+const dmg = new SR.Game({ seed: 'dmg', characterId: 'reginald', themeId: 'hall' });
 dmg.stats.critRate = 0;
 assert(Math.abs(dmg.computeHitDamage(false, null).value - expectedNormal) < 1e-6, 'normal hit from stats');
 dmg.stats.critRate = 1;
@@ -42,7 +42,7 @@ dmg.stats.critRate = 0;
 assert(Math.abs(dmg.computeHitDamage(false, null).value - expectedNormal) < 1e-6, 'no crit at 0 rate');
 
 // 2b. 吸血与回血属性：单次 ≤5%、全局累计 ≤20%、回血最多到 75%
-const heal = new SR.Game({ seed: 'heal', characterId: 'reginald', themeId: 'open' });
+const heal = new SR.Game({ seed: 'heal', characterId: 'reginald', themeId: 'hall' });
 heal.stats.lifesteal = 0.5;
 heal.player.hp = 40;
 assert(Math.abs(heal.lifestealBudget - heal.player.maxHp * C.stats.lifestealCardBudget) < 1e-6,
@@ -59,7 +59,7 @@ heal.upgradeChoices = [{ statKey: 'lifesteal', statName: '吸血', delta: 0.05, 
 heal.chooseUpgrade(0);
 assert(Math.abs(heal.lifestealBudget - budgetAfterHeal) < 1e-6,
     'picking lifesteal cards does not raise the 20% cumulative cap');
-const regen = new SR.Game({ seed: 'regen', characterId: 'reginald', themeId: 'open' });
+const regen = new SR.Game({ seed: 'regen', characterId: 'reginald', themeId: 'hall' });
 regen.stats.regen = 0.2;
 regen.player.hp = 20;
 for (let i = 0; i < 20; ++i) regen.updatePlayer(0.5);
@@ -90,8 +90,34 @@ assert(new Set(sampleCards.map(function (c) { return c.statKey; })).size === 3, 
 for (const c of sampleCards) {
     assert(C.cards.statKeys.indexOf(c.statKey) >= 0 && c.inc >= 0.10 && c.inc <= 0.50,
         'stat-only card with 10-50% increase');
-    assert(c.after > c.before, 'card increases attribute');
+    assert(c.statKey === 'attackIntervalMult' ? (c.after < c.before && c.after >= C.stats.attackIntervalMultMin)
+        : c.after > c.before, 'card improves attribute');
 }
+
+// 3b. 攻击范围卡爆率降低 + 减小攻击间隔卡 + 等级提升最大生命
+let rangeCount = 0;
+let intervalCount = 0;
+let totalCards = 0;
+const rateRng = SR.createRng(SR.hashSeed('card-rate-check'));
+for (let i = 0; i < 500; ++i) {
+    for (const c of SR.drawStatCards(rateRng, baseStats, 10, 3)) {
+        totalCards++;
+        if (c.statKey === 'attackRange') rangeCount++;
+        if (c.statKey === 'attackIntervalMult') intervalCount++;
+    }
+}
+assert(rangeCount / totalCards < 0.05, 'attack range card chance reduced');
+assert(intervalCount > 0, 'attack interval reduction card exists');
+const intervalGame = new SR.Game({ seed: 'interval', characterId: 'reginald', themeId: 'hall' });
+const baseInterval = intervalGame.attackInterval();
+intervalGame.stats.attackIntervalMult = 0.8;
+assert(intervalGame.attackInterval() < baseInterval, 'attack interval card shortens attack interval');
+const hpGame = new SR.Game({ seed: 'hp-grow', characterId: 'reginald', themeId: 'hall' });
+const hpBefore = hpGame.player.maxHp;
+hpGame.gainXp(hpGame.player.nextXp);
+assert(hpGame.player.level === 2 && hpGame.player.maxHp > hpBefore && hpGame.player.hp > hpBefore,
+    'max hp grows with level');
+assert(C.enemies.archer.speed < C.enemies.slime.speed, 'ranged monsters are slower than melee');
 
 // 4. 四名角色、天赋与远程 / 近战两种攻击类型
 assert(C.characters.length === 4, '4 characters');
@@ -102,7 +128,7 @@ assert(C.characters[1].armor > 0 && C.characters[1].talentStats.moveSpeed < 0, '
 assert(C.characters[2].sunDamage > 0 && C.characters[2].weaponId === 'sun_pulse', 'Sun Mage talent/weapon');
 assert(C.characters[3].moonDamage > 0 && C.characters[3].damageReduction > 0 &&
     C.characters[3].weaponId === 'crescent_boomerang', 'Moon Mage talent/weapon');
-const modeGame = new SR.Game({ seed: 'mode', characterId: 'reginald', themeId: 'open' });
+const modeGame = new SR.Game({ seed: 'mode', characterId: 'reginald', themeId: 'hall' });
 assert(modeGame.weaponForMode() === 'astral_orb', 'signature ranged weapon');
 modeGame.toggleAttackMode();
 assert(modeGame.attackMode === 'melee' && modeGame.weaponForMode() === 'iron_slash', 'switch to melee weapon');
@@ -116,7 +142,7 @@ assert(C.spawn.minPlayerDistance >= 400 && C.player.dashCooldown >= 5,
     'farther spawn distance and fewer dashes');
 assert(C.scaling.hpPerMinute >= 0.1 && C.scaling.speedPerMinute >= 0.04,
     'enemy total hp and speed grow over time');
-const farSpawn = new SR.Game({ seed: 'far-spawn', characterId: 'reginald', themeId: 'open' });
+const farSpawn = new SR.Game({ seed: 'far-spawn', characterId: 'reginald', themeId: 'hall' });
 for (let i = 0; i < 40; ++i) {
     const e = farSpawn.spawnEnemyFromEdge('slime');
     if (e) assert(Math.hypot(e.x - farSpawn.player.x, e.y - farSpawn.player.y) >= C.spawn.minPlayerDistance,
@@ -125,7 +151,7 @@ for (let i = 0; i < 40; ++i) {
 
 // 5b. 近战自动攻击开关 + 手动朝向攻击
 const manual = new SR.Game({ seed: 'manual-melee', characterId: 'ludwig',
-    themeId: 'open', attackMode: 'melee' });
+    themeId: 'hall', attackMode: 'melee' });
 assert(manual.autoAttack === true && !manual.manualMeleeMode(), 'melee auto attack on by default');
 manual.toggleAutoAttack();
 assert(manual.manualMeleeMode(), 'melee manual mode toggled off');
@@ -141,20 +167,20 @@ manual.toggleAutoAttack();
 assert(!manual.manualMeleeMode(), 'melee auto attack can be switched back on');
 assert(C.scaling.hpPerMinute > 0 && C.scaling.speedPerMinute > 0 && C.scaling.damagePerMinute > 0,
     'enemy scaling over time');
-const auto = new SR.Game({ seed: 'auto-attack', characterId: 'reginald', themeId: 'open' });
+const auto = new SR.Game({ seed: 'auto-attack', characterId: 'reginald', themeId: 'hall' });
 auto.player.x = C.canvas.roomWidth / 2;
-auto.player.y = C.canvas.roomHeight / 2;
+auto.player.y = C.canvas.roomHeight * 0.88; // 避开中央石阵
 auto.spawnEnemy('slime', { x: auto.player.x + 120, y: auto.player.y });
 for (let i = 0; i < 180; ++i) auto.update(1 / 60);
 assert(auto.statsRuntime.damageDealt > 0, 'auto-attack damages nearby enemies without aiming');
-const face = new SR.Game({ seed: 'facing-check', characterId: 'reginald', themeId: 'open' });
+const face = new SR.Game({ seed: 'facing-check', characterId: 'reginald', themeId: 'hall' });
 for (let i = 0; i < 180; ++i) face.update(1 / 60);
 assert(face.enemies.length > 0, 'enemies spawned');
 for (const e of face.enemies) {
     const expected = Math.atan2(face.player.y - e.y, face.player.x - e.x);
     assert(Math.abs(e.facing - expected) < 1e-6, 'enemy always faces player');
 }
-const scaled = new SR.Game({ seed: 'scale', characterId: 'reginald', themeId: 'open' });
+const scaled = new SR.Game({ seed: 'scale', characterId: 'reginald', themeId: 'hall' });
 const s0 = scaled.timeScale();
 scaled.runTime = 300;
 const s5 = scaled.timeScale();
@@ -163,11 +189,11 @@ assert(s5.hp > s0.hp && s5.speed > s0.speed && s5.damage > s0.damage, 'slow time
 // 6. 升级节奏不打断游戏 + 悬浮窗手动领取 + 里程碑
 assert(SR.xpForLevel(1) >= 60 && SR.xpForLevel(5) >= SR.xpForLevel(1) * 3,
     'slower XP curve avoids card pop every few seconds');
-const pace = new SR.Game({ seed: 'pace-check', characterId: 'reginald', themeId: 'open' });
+const pace = new SR.Game({ seed: 'pace-check', characterId: 'reginald', themeId: 'hall' });
 for (let i = 0; i < 60 * 5; ++i) pace.update(1 / 60);
 assert(pace.player.level === 1 && pace.pendingChoices.length === 0, 'no forced card popup within first 5s');
 
-const mile = new SR.Game({ seed: 'milestones', characterId: 'reginald', themeId: 'open' });
+const mile = new SR.Game({ seed: 'milestones', characterId: 'reginald', themeId: 'hall' });
 const phases = [];
 for (let lv = 1; lv < 21; ++lv) {
     mile.gainXp(mile.player.nextXp);
@@ -193,7 +219,7 @@ assert(SR.xpForLevel(10) > SR.xpForLevel(1), 'XP requirement grows with level');
 assert(C.spells === undefined && C.upgrades === undefined, 'elements decoupled from cards');
 
 // 7. 任务替代随机事件，完成给额外一次抽卡；特效区域区分 Boss / 任务
-const qg = new SR.Game({ seed: 'quest-check', characterId: 'reginald', themeId: 'open' });
+const qg = new SR.Game({ seed: 'quest-check', characterId: 'reginald', themeId: 'hall' });
 qg.enterRoom('quest');
 assert(qg.zone && qg.zone.type === 'quest' && !!qg.quest, 'quest zone and active task');
 qg.setupQuest(C.quests.find(function (q) { return q.id === 'braziers'; }));
@@ -212,10 +238,10 @@ qg.chooseUpgrade(0);
 assert(qg.phase === 'playing', 'extra card choice resumes play');
 
 // 8. 局内增益：遗物宝箱、临时卷轴、推光球小游戏
-const bg = new SR.Game({ seed: 'bonus-check', characterId: 'reginald', themeId: 'open' });
+const bg = new SR.Game({ seed: 'bonus-check', characterId: 'reginald', themeId: 'hall' });
 bg.props.chest = { x: bg.player.x, y: bg.player.y, radius: 24, opened: false };
 bg.updatePickups(0.016);
-assert(bg.relics.length === 1 && bg.props.chest.opened, 'relic dropped from chest');
+assert(bg.relics.length === 1 && bg.props.chest === null, 'relic dropped from chest and chest disappears');
 bg.props.scroll = { x: bg.player.x, y: bg.player.y, radius: 18, taken: false };
 bg.updatePickups(0.016);
 assert(bg.scrolls.length === 1 && bg.props.scroll.taken, 'scroll gives temporary buff');
@@ -225,44 +251,77 @@ bg.props.orb.y = bg.props.orbGoal.y;
 bg.updatePickups(0.016);
 assert(bg.props.orbGoal.reached === true, 'push-orb minigame completes');
 
-const bossRoom = new SR.Game({ seed: 'boss-check', characterId: 'reginald', themeId: 'open' });
-bossRoom.enterRoom('boss');
-assert(bossRoom.zone && bossRoom.zone.type === 'boss' && bossRoom.zone.color !== qg.zone.color,
-    'boss room has distinct special effect zone');
-assert(C.dungeon.floors === 3 && C.dungeon.roomsPerFloor === 2, '3 floors with 2 rooms each');
-assert(bossRoom.plan.every(function (rooms) { return rooms[1] === 'boss'; }),
-    'every floor has a fixed boss room');
-assert(JSON.stringify(bossRoom.generateNextRoomOptions()) === '["boss"]',
-    'boss portal cannot be skipped');
-const bossFloor1 = new SR.Game({ seed: 'boss-scale', characterId: 'reginald', themeId: 'open' });
-bossFloor1.enterRoom('boss');
-const bossFloor2 = new SR.Game({ seed: 'boss-scale', characterId: 'reginald', themeId: 'open' });
-bossFloor2.floor = 2;
-bossFloor2.enterRoom('boss');
-assert(bossFloor2.boss.maxHp > bossFloor1.boss.maxHp && bossFloor2.boss.damageScale > bossFloor1.boss.damageScale,
-    'boss grows stronger on later floors');
-bossFloor1.boss.hp = 0;
-bossFloor1.finishBoss();
-assert(bossFloor1.phase === 'floor_clear', 'defeating an earlier-floor boss opens floor clear');
-const hpBeforeNext = bossFloor1.player.hp = 30;
-bossFloor1.nextFloor();
-assert(bossFloor1.floor === 2 && bossFloor1.roomInFloor === 1 && bossFloor1.player.hp > hpBeforeNext,
-    'nextFloor heals and starts the next floor');
-const finalBoss = new SR.Game({ seed: 'final-boss', characterId: 'reginald', themeId: 'open' });
-finalBoss.floor = C.dungeon.floors;
-finalBoss.enterRoom('boss');
-finalBoss.boss.hp = 0;
-finalBoss.finishBoss();
-assert(finalBoss.phase === 'victory_choice', 'defeating the final boss opens victory choice');
+// 8b. 宝箱拾取后消失，冷却后重新刷新
+const chestGame = new SR.Game({ seed: 'chest-check', characterId: 'reginald', themeId: 'hall' });
+assert(!!chestGame.props.chest, 'chest spawns at room start');
+chestGame.player.x = chestGame.props.chest.x;
+chestGame.player.y = chestGame.props.chest.y;
+chestGame.updatePickups(0.016);
+assert(chestGame.props.chest === null && chestGame.chestRespawn === C.bonuses.chestRespawn &&
+    chestGame.relics.length === 1, 'chest disappears after pickup and starts respawn cooldown');
+chestGame.updateProps(C.bonuses.chestRespawn + 0.1);
+assert(!!chestGame.props.chest && chestGame.chestRespawn === 0, 'chest respawns after cooldown');
+
+// 8c. 五张地图难度递增 + 5 波 → 小 Boss → 5 波 → 大 Boss → 下一房 / 新地图 / 最终胜利
+assert(C.dungeon.floors === 5 && C.dungeon.mapOrder.length === 5, 'five selectable maps');
+assert(C.dungeon.wavesPerPhase === 5 && C.dungeon.roomsPerMap === 2, '5 waves per phase, 2 rooms per map');
+for (let i = 1; i < C.dungeon.mapOrder.length; ++i) {
+    assert(C.dungeon.themes[C.dungeon.mapOrder[i]].difficulty >
+        C.dungeon.themes[C.dungeon.mapOrder[i - 1]].difficulty, 'map difficulty increases');
+}
+const flow = new SR.Game({ seed: 'wave-flow', characterId: 'reginald', themeId: 'hall' });
+assert(flow.stage === 'waves' && flow.wave === 1, 'run starts with wave 1');
+for (let w = 1; w <= C.dungeon.wavesPerPhase; ++w) {
+    assert(flow.stage === 'waves' && flow.wave === w, 'first 5 waves progress');
+    flow.enemies = [];
+    flow.waveSpawned = flow.waveTarget;
+    flow.advanceWave();
+}
+assert(flow.stage === 'mini_boss' && flow.boss.isMiniBoss && flow.zone.color === '#ffb04f',
+    'mini boss spawns after 5 waves with distinct zone');
+flow.boss.hp = 0;
+flow.finishBoss();
+assert(flow.stage === 'waves2' && flow.wave === 1 && !flow.boss, 'mini boss defeat starts second 5 waves');
+for (let w = 1; w <= C.dungeon.wavesPerPhase; ++w) {
+    assert(flow.stage === 'waves2' && flow.wave === w, 'second 5 waves progress');
+    flow.enemies = [];
+    flow.waveSpawned = flow.waveTarget;
+    flow.advanceWave();
+}
+assert(flow.stage === 'boss' && !flow.boss.isMiniBoss && flow.zone.color === '#ff5d73',
+    'big boss spawns after second 5 waves');
+flow.boss.hp = 0;
+flow.finishBoss();
+assert(flow.phase === 'room_clear', 'big boss defeat clears room');
+const hpBeforeNext = (flow.player.hp = 30);
+flow.nextRoom();
+assert(flow.roomInFloor === 2 && flow.player.hp > hpBeforeNext && flow.stage === 'waves',
+    'nextRoom heals and starts next room');
+flow.startBoss(false);
+flow.boss.hp = 0;
+flow.finishBoss();
+assert(flow.phase === 'map_clear', 'finishing all rooms of a map opens next map');
+flow.nextMap();
+assert(flow.mapIndex === 1 && flow.map.name === '月影回廊' && flow.roomInFloor === 1 &&
+    flow.mapDifficulty() > 1.0, 'nextMap refreshes a harder map');
+const lastMap = new SR.Game({ seed: 'last-map', characterId: 'reginald', themeId: 'hall' });
+lastMap.mapIndex = C.dungeon.floors - 1;
+lastMap.floor = C.dungeon.floors;
+lastMap.map = C.dungeon.themes[C.dungeon.mapOrder[lastMap.mapIndex]];
+lastMap.roomInFloor = C.dungeon.roomsPerMap;
+lastMap.startBoss(false);
+lastMap.boss.hp = 0;
+lastMap.finishBoss();
+assert(lastMap.phase === 'victory_choice', 'defeating the last map big boss wins the game');
 
 // 9. 帧循环、扩大地图、多岩石障碍、死亡归零与同种子可复现
 assert(C.canvas.roomWidth >= 2200 && C.canvas.roomHeight >= 1400, 'expanded rectangular hall');
 for (let s = 1; s <= 8; ++s) {
     const room = new SR.Game({ seed: 'rocks-' + s, characterId: 'reginald',
-        themeId: s % 2 ? 'open' : 'narrow' });
+        themeId: C.dungeon.mapOrder[s % C.dungeon.mapOrder.length] });
     assert(room.obstacles.length >= 8, 'multiple scattered rock obstacles per room');
 }
-const loop = new SR.Game({ seed: 'loop-check', characterId: 'ludwig', themeId: 'narrow', attackMode: 'melee' });
+const loop = new SR.Game({ seed: 'loop-check', characterId: 'ludwig', themeId: 'corridor', attackMode: 'melee' });
 for (let i = 0; i < 1200; ++i) {
     loop.input.right = (i % 120) < 60;
     loop.input.left = !loop.input.right;
@@ -270,12 +329,12 @@ for (let i = 0; i < 1200; ++i) {
     assert(Number.isFinite(loop.player.x) && Number.isFinite(loop.player.y), 'player coordinates finite');
     assert(Number.isFinite(loop.spawnRate()) && loop.enemies.length <= C.spawn.maxOnScreen, 'spawn finite and capped');
 }
-const fresh = new SR.Game({ seed: 'another-run', characterId: 'ludwig', themeId: 'narrow', attackMode: 'melee' });
+const fresh = new SR.Game({ seed: 'another-run', characterId: 'ludwig', themeId: 'corridor', attackMode: 'melee' });
 assert(JSON.stringify(loop.stats) === JSON.stringify(fresh.stats), 'no meta progression between runs');
 assert(fresh.player.level === 1 && fresh.spellLevel === 1 && fresh.elements.length === 0 &&
     fresh.fusions.length === 0 && fresh.relics.length === 0, 'fresh run resets all build state');
 function traceRun(seed) {
-    const g = new SR.Game({ seed: seed, characterId: 'moon_mage', themeId: 'open' });
+    const g = new SR.Game({ seed: seed, characterId: 'moon_mage', themeId: 'hall' });
     const trace = [g.roomType];
     let steps = 0;
     while (steps++ < 4000 && g.phase !== 'result' && g.phase !== 'victory_choice') {
@@ -292,8 +351,8 @@ function traceRun(seed) {
         else if (g.phase === 'upgrade') g.chooseUpgrade(0);
         else if (g.phase === 'element') g.chooseElement(0);
         else if (g.phase === 'fusion') g.chooseFusion(0);
-        else if (g.phase === 'portal') g.choosePortal(0);
-        else if (g.phase === 'floor_clear') g.nextFloor();
+        else if (g.phase === 'room_clear') g.nextRoom();
+        else if (g.phase === 'map_clear') g.nextMap();
         if (g.roomType !== trace[trace.length - 1]) trace.push(g.roomType);
     }
     return { trace: trace, boss: g.statsRuntime.bossType, seed: g.seedText };
@@ -305,4 +364,4 @@ assert(JSON.stringify(traceRun('seed-alpha')) !== JSON.stringify(traceRun('seed-
 assert(!!SR.Sprites.drawPlayer && !!SR.Sprites.drawEnemy && !!SR.Sprites.drawBoss &&
     !!SR.Sprites.drawProp && !!SR.Sprites.drawElementGlyph, 'anime sprite models and element glyphs present');
 
-console.log('SMOKE OK: damage / lifesteal / regen / cards / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / zones / boss-floors / reset / sprites');
+console.log('SMOKE OK: damage / lifesteal / regen / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / waves / mini-boss / big-boss / maps / reset / sprites');
