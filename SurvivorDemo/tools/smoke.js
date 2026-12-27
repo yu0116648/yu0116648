@@ -593,6 +593,14 @@ assert(/\.mobile-ui\.landscape-mode #game/.test(cssSrc) && /rotate\(90deg\)/.tes
     'software landscape rotation CSS present');
 assert(/maxTouchPoints/.test(uiSrc) && /landscapeRequested/.test(uiSrc) &&
     /setTimeout\(/.test(uiSrc), 'touch detection and silent-fullscreen fallback hardened');
+assert(/id="landscapeExitBtn"/.test(htmlSrc) &&
+    /bind\('landscapeExitBtn', \(\) => this\.exitFullscreen\(\)\)/.test(uiSrc) &&
+    /\.mobile-ui\.landscape-mode #landscapeExitBtn/.test(cssSrc) &&
+    /100dvh/.test(cssSrc) && /100dvw/.test(cssSrc) &&
+    /name="screen-orientation" content="landscape"/.test(htmlSrc) &&
+    /p\.then\(\(\) => \{[\s\S]*?lockLandscape\(\)/.test(uiSrc) &&
+    /setTimeout\(\(\) => \{\s*if \(this\.landscapeRequested\) ensureLandscape\(\);\s*\}, 360\)/.test(uiSrc),
+    'landscape reliably falls back even when native fullscreen succeeds without orientation lock, with fixed exit button and dvh/dvw sizing');
 
 // 9c. 程序化场景音乐与美术打磨契约
 const audioSandbox = { SR: {} };
@@ -872,7 +880,7 @@ assert(C.ROOM_TYPES && Object.keys(C.ROOM_TYPES).length === 3 &&
     /SR\.Platform && SR\.Platform\.clearSnapshot/.test(engineSrc),
     'engine records codex from config ids and uses platform for snapshots');
 const htmlSrc2 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-assert(/src\/meta\.js\?v=48/.test(htmlSrc2) && /src\/platform\.js\?v=48/.test(htmlSrc2) &&
+assert(/src\/meta\.js\?v=49/.test(htmlSrc2) && /src\/platform\.js\?v=49/.test(htmlSrc2) &&
     /id="metaBtn"/.test(htmlSrc2) && /id="dailySeedBtn"/.test(htmlSrc2) &&
     /id="copyResultBtn"/.test(htmlSrc2) && /id="shareCardBtn"/.test(htmlSrc2) &&
     /id="shareModal"/.test(htmlSrc2),

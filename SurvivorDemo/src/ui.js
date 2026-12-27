@@ -62,7 +62,14 @@ window.SR = window.SR || {};
             SR.SFX && SR.SFX.setMusicMode && SR.SFX.setMusicMode('menu');
             this.syncViewport();
             window.addEventListener('resize', () => this.syncViewport());
-            window.addEventListener('orientationchange', () => this.syncViewport());
+            window.addEventListener('orientationchange', () => {
+                setTimeout(() => {
+                    if (this.mobileUI && window.innerWidth > window.innerHeight &&
+                        !this.landscapeMode && !this.pseudoFullscreen) {
+                        this.enablePseudoFullscreen();
+                    } else this.syncViewport();
+                }, 250);
+            });
             document.addEventListener('fullscreenchange', () => this.syncViewport());
         }
 
@@ -96,7 +103,7 @@ window.SR = window.SR || {};
             if (fsBtn) fsBtn.textContent = full ? '⤢ 退出横屏' : '↻ 横屏';
         }
 
-        /* 一键切换横屏：原生全屏 + 锁定横屏优先，静默失败或不支持时软件旋转为横屏视图 */
+        /* 一键切换横屏：先试原生全屏 + 锁横屏；只要仍是竖屏，无论原生全屏是否成功都软件旋转 */
         toggleFullscreen() {
             const active = document.fullscreenElement || this.pseudoFullscreen || this.landscapeMode;
             if (active) {
@@ -106,54 +113,50 @@ window.SR = window.SR || {};
             this.landscapeRequested = true;
             const el = document.documentElement;
             const req = el.requestFullscreen || el.webkitRequestFullscreen;
+            const ensureLandscape = () => {
+                if (!this.landscapeRequested) return;
+                this.fallbackLandscape();
+            };
             if (req) {
                 try {
                     const p = req.call(el);
                     if (p && p.then) {
                         p.then(() => {
-                            this.lockLandscape();
-                            this.syncViewport();
-                        }).catch(() => {
-                            if (this.landscapeRequested) this.fallbackLandscape();
-                        });
+                            if (!this.landscapeRequested) return;
+                            const lock = this.lockLandscape();
+                            if (lock && lock.catch) lock.catch(ensureLandscape);
+                            setTimeout(() => {
+                                if (this.landscapeRequested) ensureLandscape();
+                            }, 360);
+                        }).catch(ensureLandscape);
                     } else {
                         this.lockLandscape();
-                        this.syncViewport();
+                        setTimeout(() => {
+                            if (this.landscapeRequested) ensureLandscape();
+                        }, 360);
                     }
                 } catch (_) {
-                    if (this.landscapeRequested) this.fallbackLandscape();
+                    ensureLandscape();
                 }
-                // 部分手机 WebView 的 requestFullscreen 会静默忽略，超时后强制回退
+                // 微信 / QQ WebView 常静默忽略 requestFullscreen，超时后强制回退
                 setTimeout(() => {
-                    if (this.landscapeRequested && !document.fullscreenElement &&
-                        !this.pseudoFullscreen && !this.landscapeMode) {
-                        this.fallbackLandscape();
-                    }
-                }, 400);
+                    if (this.landscapeRequested) ensureLandscape();
+                }, 500);
             } else {
-                this.fallbackLandscape();
+                // iOS Safari / 多数内嵌浏览器无元素全屏：立即软件旋转
+                ensureLandscape();
             }
         }
 
         lockLandscape() {
             const lock = screen.orientation && screen.orientation.lock;
-            if (!lock) {
-                if (window.innerWidth <= window.innerHeight && this.game) {
-                    this.game.setBanner('请将手机旋转至横屏以获得完整视野', 2.2);
-                }
-                return;
-            }
+            if (!lock) return null;
             try {
-                const p = lock.call(screen.orientation, 'landscape');
-                if (p && p.catch) p.catch(() => {
-                    if (window.innerWidth <= window.innerHeight && this.game) {
-                        this.game.setBanner('请将手机旋转至横屏以获得完整视野', 2.2);
-                    }
-                });
-            } catch (_) { /* 锁定失败时提示旋转设备 */ }
+                return lock.call(screen.orientation, 'landscape') || null;
+            } catch (_) { return null; }
         }
 
-        /* 原生全屏不可用：已是横屏就铺满，仍是竖屏则把整个游戏画面旋转 90° 模拟横屏 */
+        /* 横屏落地：物理已横屏就原生铺满，仍是竖屏则把整个游戏画面旋转 90° 模拟横屏 */
         fallbackLandscape() {
             this.landscapeRequested = false;
             if (window.innerWidth > window.innerHeight) this.enablePseudoFullscreen();
@@ -848,6 +851,7 @@ window.SR = window.SR || {};
                 fn();
             });
             bind('fullscreenBtn', () => this.toggleFullscreen());
+            bind('landscapeExitBtn', () => this.exitFullscreen());
             bind('touchDashBtn', () => {
                 if (this.game && this.game.phase === 'playing' && !this.game.paused) {
                     this.game.input.dash = true;

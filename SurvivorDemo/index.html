@@ -2,12 +2,21 @@
 <html lang="zh-CN">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="screen-orientation" content="landscape">
+    <meta name="x5-orientation" content="landscape">
+    <meta name="full-screen" content="yes">
+    <meta name="x5-fullscreen" content="true">
     <title>星辉回廊 · 二次元卡牌 Roguelike Demo</title>
-    <link rel="stylesheet" href="styles.css?v=48">
+    <link rel="stylesheet" href="styles.css?v=49">
 </head>
 <body>
 <div id="app">
+    <!-- 软件横屏时常驻物理屏幕角落的退出按钮，不受旋转与裁切影响 -->
+    <button id="landscapeExitBtn" class="btn tiny ghost" type="button">⤢ 退出横屏</button>
+
     <!-- 菜单 -->
     <section id="menu" class="screen menu-screen">
         <div class="menu-bg"></div>
@@ -345,16 +354,16 @@
     </div>
 </div>
 
-<script defer src="src/config.js?v=48"></script>
-<script defer src="src/rng.js?v=48"></script>
-<script defer src="src/sprites.js?v=48"></script>
-<script defer src="src/types.js?v=48"></script>
-<script defer src="src/audio.js?v=48"></script>
-<script defer src="src/meta.js?v=48"></script>
-<script defer src="src/platform.js?v=48"></script>
-<script defer src="src/engine.js?v=48"></script>
-<script defer src="src/renderer.js?v=48"></script>
-<script defer src="src/ui.js?v=48"></script>
-<script defer src="src/main.js?v=48"></script>
+<script defer src="src/config.js?v=49"></script>
+<script defer src="src/rng.js?v=49"></script>
+<script defer src="src/sprites.js?v=49"></script>
+<script defer src="src/types.js?v=49"></script>
+<script defer src="src/audio.js?v=49"></script>
+<script defer src="src/meta.js?v=49"></script>
+<script defer src="src/platform.js?v=49"></script>
+<script defer src="src/engine.js?v=49"></script>
+<script defer src="src/renderer.js?v=49"></script>
+<script defer src="src/ui.js?v=49"></script>
+<script defer src="src/main.js?v=49"></script>
 </body>
 </html>
