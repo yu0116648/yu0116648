@@ -16,7 +16,8 @@ window.SR = window.SR || {};
             baseHp: 100,
             hpPerLevel: 0.06,           // 每升 1 级 +6% 基础最大生命
             radius: 14,
-            pickupRadius: 40,           // 默认仅贴近拾取；全屏吸附由磁铁属性卡提供
+            pickupRadius: 40,           // 近身拾取基准距离
+            xpAbsorbRadius: 85,         // 默认小范围经验球吸收（温和牵引，远小于磁铁卡全屏吸附）
             invuln: 0.65,
             contactDamageMult: 0.55,
             dashCooldown: 4.0,          // 闪避冷却，配合无敌帧可穿怪走位

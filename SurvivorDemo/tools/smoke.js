@@ -138,6 +138,19 @@ magGame.pickups.push({ x: magGame.player.x + 300, y: magGame.player.y, xp: 12, r
 for (let i = 0; i < 4; ++i) magGame.updatePickups(0.05);
 assert(magGame.pickups.length === 1 && magGame.player.xp === xpBeforeMagnet,
     'distant xp orb stays on ground without magnet');
+// 默认小范围吸收：85px 内温和牵引并拾取，超出范围不吸附（远小于磁铁卡全屏吸附）
+assert(C.player.xpAbsorbRadius >= 60 && C.player.xpAbsorbRadius <= 100 &&
+    C.player.xpAbsorbRadius < C.stats.magnetBaseRadius * 0.25,
+    'small default xp absorb radius, far below magnet card range');
+const absorb = new SR.Game({ seed: 'xp-absorb', characterId: 'reginald', themeId: 'hall' });
+absorb.pickups.push({ x: absorb.player.x + C.player.xpAbsorbRadius - 12,
+    y: absorb.player.y, xp: 12, radius: 7 });
+absorb.pickups.push({ x: absorb.player.x + C.player.xpAbsorbRadius + 60,
+    y: absorb.player.y, xp: 12, radius: 7 });
+const absorbXp = absorb.player.xp;
+for (let i = 0; i < 30; ++i) absorb.updatePickups(0.05);
+assert(absorb.player.xp === absorbXp + 12 && absorb.pickups.length === 1,
+    'nearby xp orb is absorbed by default small range while farther orb stays');
 const magCards = SR.drawStatCards(SR.createRng(555), Object.assign({}, baseStats, { magnet: 0 }), 10, 12);
 assert(magCards.some(function (c) { return c.statKey === 'magnet' && c.after === 15; }),
     'magnet is included in the attribute card pool');
@@ -858,10 +871,10 @@ assert(C.ROOM_TYPES && Object.keys(C.ROOM_TYPES).length === 3 &&
     /SR\.Platform && SR\.Platform\.clearSnapshot/.test(engineSrc),
     'engine records codex from config ids and uses platform for snapshots');
 const htmlSrc2 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-assert(/src\/meta\.js\?v=46/.test(htmlSrc2) && /src\/platform\.js\?v=46/.test(htmlSrc2) &&
+assert(/src\/meta\.js\?v=47/.test(htmlSrc2) && /src\/platform\.js\?v=47/.test(htmlSrc2) &&
     /id="metaBtn"/.test(htmlSrc2) && /id="dailySeedBtn"/.test(htmlSrc2) &&
     /id="copyResultBtn"/.test(htmlSrc2) && /id="shareCardBtn"/.test(htmlSrc2) &&
     /id="shareModal"/.test(htmlSrc2),
-    'meta/platform scripts and UI entries wired with v=46');
+    'meta/platform scripts and UI entries wired with v=47');
 
 console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites / reaction-combo / boss-telegraph / dash-phasing / cursed-chest / pause-snapshot / sticker-monster-art / meta-codex-achievements / daily-seed / share-card / platform-adapter');

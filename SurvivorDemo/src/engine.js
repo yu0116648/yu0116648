@@ -1627,12 +1627,12 @@ window.SR = window.SR || {};
         updatePickups(dt) {
             const p = this.player;
             const magnetActive = this.stats.magnet > 0;
-            const magnet = magnetActive ? (this.magnetRadius || C.stats.magnetBaseRadius) : C.player.pickupRadius;
+            const magnet = magnetActive ? (this.magnetRadius || C.stats.magnetBaseRadius) : C.player.xpAbsorbRadius;
             for (const orb of this.pickups) {
                 const d = dist(orb, p);
                 if (d < magnet) {
                     const a = Math.atan2(p.y - orb.y, p.x - orb.x);
-                    const pull = magnetActive ? 720 + (magnet - d) * 2.5 : 160 + (magnet - d) * 1.8;
+                    const pull = magnetActive ? 720 + (magnet - d) * 2.5 : 150 + (magnet - d) * 1.6;
                     orb.x += Math.cos(a) * pull * dt;
                     orb.y += Math.sin(a) * pull * dt;
                 }
