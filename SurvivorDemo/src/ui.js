@@ -23,6 +23,7 @@ window.SR = window.SR || {};
             this.selectedChar = C.characters[0].id;
             this.selectedMode = C.characters[0].attackType;
             this.selectedTheme = 'hall';
+            this.selectedMutation = 'standard'; // 标准（无变异）
             this.game = null;
             this.renderer = new SR.Renderer($('canvas'));
             this.lastPhase = '';
@@ -282,10 +283,40 @@ window.SR = window.SR || {};
                 });
                 themeWrap.appendChild(btn);
             });
+            this.buildMutationCards();
+        }
+
+        buildMutationCards() {
+            const wrap = $('mutationCards');
+            if (!wrap) return;
+            wrap.innerHTML = '';
+            const isDaily = /^D-\d{8}$/.test(($('seedInput') || {}).value || '');
+            const options = [{ id: 'standard', name: '标准', icon: '◈', desc: '无变异 · 原有手感' }]
+                .concat([{ id: 'random', name: '随机变异', icon: '✧', desc: '独立派生 RNG 抽取一项' }])
+                .concat(C.mutations);
+            options.forEach((m) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                const selected = isDaily ? m.id === 'standard' : this.selectedMutation === m.id;
+                btn.className = 'mutation-card' + (selected ? ' selected' : '') +
+                    (isDaily && m.id !== 'standard' ? ' mutation-locked' : '');
+                btn.setAttribute('data-mutation', m.id);
+                btn.disabled = isDaily && m.id !== 'standard';
+                btn.innerHTML = '<div class="mutation-head"><b>' + m.icon + ' ' + m.name + '</b></div>' +
+                    '<small>' + m.desc + '</small>';
+                wrap.appendChild(btn);
+            });
+            const hint = $('mutationHint');
+            if (hint) {
+                hint.textContent = isDaily
+                    ? '当前为每日种子，强制标准模式（无变异）以保证每日成绩公平。'
+                    : '默认「标准（无变异）」；随机变异使用独立派生 RNG，不改变同种子主随机序列；每日种子强制标准模式。';
+            }
         }
 
         refreshDailyHint() {
             if (!SR.Meta) return;
+            this.buildMutationCards();
             const key = SR.Meta.todayKey();
             const best = SR.Meta.getDailyBest(key);
             $('dailyHint').textContent = best
@@ -441,6 +472,7 @@ window.SR = window.SR || {};
             const g = new SR.Game({
                 seed: data.seedText, characterId: data.characterId,
                 themeId: data.themeId, attackMode: data.attackMode,
+                mutation: data.mutation || null,
             }, (game) => this.onGamePhase(game));
             if (!g.restore(data)) { this.refreshContinueBtn(); return; }
             this.game = g;
@@ -460,9 +492,17 @@ window.SR = window.SR || {};
 
         bindMenu() {
             $('continueBtn').addEventListener('click', () => this.continueSnapshot());
+            $('mutationCards').addEventListener('click', (e) => {
+                const btn = e.target.closest('.mutation-card');
+                if (!btn || btn.disabled) return;
+                this.selectedMutation = btn.getAttribute('data-mutation') || 'standard';
+                this.buildMutationCards();
+            });
+            $('seedInput').addEventListener('input', () => this.buildMutationCards());
             $('dailySeedBtn').addEventListener('click', () => {
                 const key = SR.Meta ? SR.Meta.todayKey() : 'D-20261227';
                 $('seedInput').value = key;
+                this.selectedMutation = 'standard';
                 this.refreshDailyHint();
             });
             $('metaBtn').addEventListener('click', () => this.openMetaPanel());
@@ -548,8 +588,17 @@ window.SR = window.SR || {};
             this.selectedTheme = themeId;
             this.selectedMode = mode || C.characters.find(function (c) { return c.id === characterId; }).attackType;
             $('seedInput').value = seed;
+            // 每日种子强制标准模式；随机变异用独立派生 RNG，严禁消耗主 rng
+            let mutation = null;
+            if (!/^D-\d{8}$/.test(seed) && this.selectedMutation && this.selectedMutation !== 'standard') {
+                if (this.selectedMutation === 'random') {
+                    const drng = SR.createRng(SR.hashSeed(seed + '|mutation'));
+                    mutation = drng.pick(C.mutations).id;
+                } else mutation = this.selectedMutation;
+            }
             this.game = new SR.Game({
-                seed: seed, characterId: characterId, themeId: themeId, attackMode: this.selectedMode,
+                seed: seed, characterId: characterId, themeId: themeId,
+                attackMode: this.selectedMode, mutation: mutation,
             }, (g) => this.onGamePhase(g));
             this.lastPhase = '';
             this.showScreen('game');
@@ -676,9 +725,10 @@ window.SR = window.SR || {};
                 const digit = /^Digit([1-4])$/.exec(code) || /^Numpad([1-4])$/.exec(code);
                 const n = digit ? Number(digit[1]) : (/^[1-4]$/.test(key) ? Number(key) : 0);
                 if (n) {
-                    if (g.phase === 'upgrade' && n <= 3) { g.chooseUpgrade(n - 1); return; }
+                    if (g.phase === 'upgrade' && n <= g.upgradeChoices.length) { g.chooseUpgrade(n - 1); return; }
                     if (g.phase === 'element') { g.chooseElement(n - 1); return; }
                     if (g.phase === 'fusion') { g.chooseFusion(n - 1); return; }
+                    if (g.phase === 'relic' && n <= g.relicChoices.length) { g.chooseRelic(n - 1); return; }
                     if (g.phase === 'portal' && n <= 2) { g.choosePortal(n - 1); return; }
                 }
                 if (g.phase === 'upgrade' && (code === 'KeyR' || key === 'r')) {
@@ -689,8 +739,10 @@ window.SR = window.SR || {};
                 }
                 if (g.phase === 'boss_clear' || g.phase === 'victory_choice') {
                     if (code === 'Enter' || code === 'NumpadEnter' || code === 'Space') {
-                        if (g.phase === 'boss_clear') g.nextStage();
-                        else g.continueEndless();
+                        g.ensureStagePactChoices();
+                        if (g.phase === 'boss_clear') {
+                            if (g.pactSelected) g.nextStage();
+                        } else g.continueEndless();
                         return;
                     }
                 }
@@ -794,9 +846,18 @@ window.SR = window.SR || {};
                 this.lastPhase = '';
                 this.syncPanels();
             });
+            $('stagePactCards').addEventListener('click', (e) => {
+                const btn = e.target.closest('.pact-card');
+                if (!btn || !this.game) return;
+                if (this.game.chooseStagePact(btn.getAttribute('data-pact'))) {
+                    this.renderStageClearPanel(this.game);
+                }
+            });
             $('stageEndBtn').addEventListener('click', () => this.game && this.game.finishRun(true));
             $('stageNextBtn').addEventListener('click', () => {
-                if (this.game && this.game.phase === 'boss_clear') this.game.nextStage();
+                if (this.game && this.game.phase === 'boss_clear' && this.game.pactSelected) {
+                    this.game.nextStage();
+                }
             });
             $('endRunBtn').addEventListener('click', () => this.game && this.game.finishRun(true));
             $('endlessBtn').addEventListener('click', () => this.game && this.game.continueEndless());
@@ -981,12 +1042,14 @@ window.SR = window.SR || {};
 
         syncPanels() {
             const g = this.game;
-            ['upgradePanel', 'elementPanel', 'fusionPanel', 'stageClearPanel', 'victoryPanel', 'pausePanel']
+            ['upgradePanel', 'elementPanel', 'fusionPanel', 'relicPanel', 'stageClearPanel',
+                'victoryPanel', 'pausePanel']
                 .forEach(function (id) { $(id).classList.add('hidden'); });
             if (!g) return;
             if (g.phase === 'upgrade') this.renderUpgradePanel(g);
             else if (g.phase === 'element') this.renderElementPanel(g);
             else if (g.phase === 'fusion') this.renderFusionPanel(g);
+            else if (g.phase === 'relic') this.renderRelicPanel(g);
             else if (g.phase === 'boss_clear') this.renderStageClearPanel(g);
             else if (g.phase === 'victory_choice') $('victoryPanel').classList.remove('hidden');
             else if (g.phase === 'result') { this.showScreen('result'); this.renderResult(g); }
@@ -994,9 +1057,17 @@ window.SR = window.SR || {};
         }
 
         renderUpgradePanel(g) {
+            const n = g.upgradeChoices.length;
+            const countText = n === 4 ? '四选一' : '三选一';
             const eyebrow = g.upgradeContext === 'quest' ? 'QUEST REWARD · 额外抽卡'
-                : 'LEVEL UP · 属性卡三选一';
+                : 'LEVEL UP · 属性卡' + countText;
             $('upgradeEyebrow').textContent = eyebrow;
+            $('upgradeTitle').textContent = g.hasPact('minimalism')
+                ? '极简主义 · 属性卡四选一（仅白 / 蓝）' : '选择一张属性卡';
+            $('upgradeDesc').textContent = g.hasPact('minimalism')
+                ? '极简主义赌约生效：属性卡只出现白 / 蓝品质，但每次升级多 1 张可选。按 1 ~ 4 快速选择。'
+                : '卡面数值为属性增幅（10%~50%），按增幅划分普通 / 精英 / 史诗 / 传说；幸运越高越容易抽到高品质卡牌。按 1 ~ ' +
+                  n + ' 快速选择。';
             const wrap = $('upgradeCards');
             wrap.innerHTML = '';
             g.upgradeChoices.forEach((card, i) => {
@@ -1064,16 +1135,70 @@ window.SR = window.SR || {};
             $('fusionPanel').classList.remove('hidden');
         }
 
+        renderRelicPanel(g) {
+            const wrap = $('relicCards');
+            wrap.innerHTML = '';
+            g.relicChoices.forEach((r, i) => {
+                const btn = document.createElement('button');
+                btn.className = 'choice-card';
+                btn.style.setProperty('--tier', '#b57cff');
+                btn.style.setProperty('--tierGlow', '#ddc4ff');
+                btn.innerHTML =
+                    '<span class="uc-key">' + (i + 1) + '</span>' +
+                    '<div class="choice-icon">' + r.icon + '</div>' +
+                    '<div class="uc-name">' + r.name + '</div>' +
+                    '<div class="uc-desc">' + r.desc + '</div>';
+                btn.addEventListener('click', () => g.chooseRelic(i));
+                wrap.appendChild(btn);
+            });
+            $('relicPanel').classList.remove('hidden');
+        }
+
+        renderStagePactPanel(g) {
+            const wrap = $('stagePactWrap');
+            const cards = $('stagePactCards');
+            if (!g.stagePactChoices || !g.stagePactChoices.length) {
+                wrap.classList.add('hidden');
+                cards.innerHTML = '';
+                return;
+            }
+            wrap.classList.remove('hidden');
+            cards.innerHTML = '';
+            g.stagePactChoices.forEach((p) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'choice-card pact-card' +
+                    (g.pactSelected && g.stagePacts.indexOf(p.id) >= 0 ? ' selected' : '');
+                btn.setAttribute('data-pact', p.id);
+                btn.style.setProperty('--tier', '#b57cff');
+                btn.style.setProperty('--tierGlow', '#ddc4ff');
+                btn.innerHTML =
+                    '<div class="choice-icon">' + p.icon + '</div>' +
+                    '<div class="uc-name">' + p.name + '</div>' +
+                    '<div class="uc-desc">' + p.desc + '</div>' +
+                    '<div class="pact-line pact-good">收益：' + p.benefit + '</div>' +
+                    '<div class="pact-line pact-bad">代价：' + p.cost + '</div>';
+                cards.appendChild(btn);
+            });
+        }
+
         renderStageClearPanel(g) {
+            g.ensureStagePactChoices();
+            const endless = !!g.endlessPact;
             const nextStage = g.stageIndex + 2;
             $('stageClearEyebrow').textContent = 'BOSS DEFEATED · 第 ' + g.clearedBosses + '/' +
-                C.progression.stages + ' 首领';
-            $('stageClearTitle').textContent = '第 ' + (g.stageIndex + 1) + ' 关首领已击败';
+                C.progression.stages + ' 首领' + (endless ? ' · 无尽轮回' : '');
+            $('stageClearTitle').textContent = endless
+                ? '无尽首领已击败 · 星轨赌约' : '第 ' + (g.stageIndex + 1) + ' 关首领已击败';
             $('stageClearDesc').textContent = '击败首领「' + (g.statsRuntime.bossType || '未知') +
-                '」。可就此结束结算，或保留角色与怪物的全部属性进入第 ' + nextStage + ' 关（难度 ×' +
-                C.progression.stageDifficulty[Math.min(nextStage - 1, C.progression.stages - 1)].toFixed(2) +
-                '，首领战斗耗时不计入下一次首领倒计时）。';
-            $('stageNextBtn').textContent = '进入第 ' + nextStage + ' 关 →';
+                '」。可就此结束结算，或保留角色与怪物的全部属性' +
+                (endless ? '进入下一轮无尽挑战' : '进入第 ' + nextStage + ' 关（难度 ×' +
+                    C.progression.stageDifficulty[Math.min(nextStage - 1, C.progression.stages - 1)].toFixed(2) +
+                    '，首领战斗耗时不计入下一次首领倒计时）') + '；进入前需先选定一条星轨赌约。';
+            this.renderStagePactPanel(g);
+            const nextBtn = $('stageNextBtn');
+            nextBtn.textContent = endless ? '继续无尽挑战 →' : '进入第 ' + nextStage + ' 关 →';
+            nextBtn.disabled = !g.pactSelected;
             $('stageClearPanel').classList.remove('hidden');
         }
 
@@ -1139,6 +1264,8 @@ window.SR = window.SR || {};
                     }
                     return r.signatureChoice;
                 })() + '</b></div>' +
+                '<div>开局变异：<b>' + r.mutationName + '</b> · 星轨赌约：<b>' +
+                (r.pactNames.join('、') || '未选择') + '</b></div>' +
                 '<div>单法术契约：<b>' + (r.contract ? '已解锁' : '未解锁') + '</b> · 种子：<b>' + r.seed + '</b></div>';
             $('restartSeed').value = r.seed;
             this.lastResultSummary = r;
@@ -1188,6 +1315,8 @@ window.SR = window.SR || {};
                 '构筑：元素 ' + elText + ' ｜ 融合 ' + fusText +
                     ' ｜ 遗物 ' + (r.relics.map(function (x) { return x.name; }).join('、') || '无') +
                     ' ｜ 流派 ' + sigText + (r.contract ? ' ｜ 单法术契约' : ''),
+                '规则：变异 ' + r.mutationName + ' ｜ 星轨赌约 ' +
+                    (r.pactNames.join('、') || '无'),
                 '日期：' + date,
             ].join('\n');
         }
@@ -1336,9 +1465,10 @@ window.SR = window.SR || {};
                 '元素：' + elText + '   融合：' + fusText,
                 '遗物：' + (r.relics.map(function (x) { return x.name; }).join('、') || '无'),
                 '专属流派：' + sigText + (r.contract ? '   单法术契约：已解锁' : ''),
+                '变异：' + r.mutationName + '   赌约：' + (r.pactNames.join('、') || '无'),
                 '属性卡：' + r.cards.length + ' 张   任务完成：' + r.questsCompleted,
             ];
-            lines.forEach(function (line, i) { text(line, 90, 902 + i * 36, 20, INK, 'left', '700'); });
+            lines.forEach(function (line, i) { text(line, 90, 888 + i * 33, 19, INK, 'left', '700'); });
 
             const d = new Date();
             const date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') +
@@ -1415,6 +1545,14 @@ window.SR = window.SR || {};
                 if (f) tags.push('<span class="tag-chip fusion">' + f.icon + ' ' + f.name + '</span>');
             }
             if (g.contract) tags.push('<span class="tag-chip fusion">✦ 单法术契约</span>');
+            if (g.mutation) {
+                const m = C.mutations.find(function (x) { return x.id === g.mutation; });
+                if (m) tags.push('<span class="tag-chip fusion">' + m.icon + ' ' + m.name + '</span>');
+            }
+            for (const pid of g.stagePacts) {
+                const pact = C.stagePacts.find(function (x) { return x.id === pid; });
+                if (pact) tags.push('<span class="tag-chip el">' + pact.icon + ' ' + pact.name + '</span>');
+            }
             if (g.stats.magnet > 0) {
                 tags.push('<span class="tag-chip el">🧲 磁铁 ' + Math.ceil(g.stats.magnet) + 's</span>');
             }
@@ -1491,7 +1629,7 @@ window.SR = window.SR || {};
                 comboHud.classList.remove('hidden');
                 $('comboCount').textContent = '×' + g.reactionCombo;
                 $('comboFill').style.width =
-                    clamp(g.reactionComboTimer / C.elements.comboWindow * 100, 0, 100) + '%';
+                    clamp(g.reactionComboTimer / g.comboWindow() * 100, 0, 100) + '%';
             } else comboHud.classList.add('hidden');
 
             const curseHud = $('curseHud');
@@ -1510,7 +1648,8 @@ window.SR = window.SR || {};
 
             const pendingEl = $('pendingBtn');
             if (g.phase === 'playing' && g.pendingChoices.length) {
-                const label = { upgrade: '升级抽卡', element: '元素铭刻', fusion: '元素融合' };
+                const label = { upgrade: '升级抽卡', element: '元素铭刻', fusion: '元素融合',
+                    relic: '诅咒免疫 · 选遗物' };
                 const next = g.pendingChoices[0];
                 $('pendingTitle').textContent = label[next.type] || '属性卡';
                 $('pendingSub').textContent = '点击领取 · 待选 ' + g.pendingChoices.length + ' 项';
@@ -1522,11 +1661,13 @@ window.SR = window.SR || {};
                 : g.phase === 'upgrade' ? '选择属性卡'
                 : g.phase === 'element' ? '选择元素'
                 : g.phase === 'fusion' ? '选择元素融合'
+                : g.phase === 'relic' ? '诅咒免疫 · 2 件遗物二选一'
                 : (g.pendingChoices.length ? '待领 ' + g.pendingChoices.length + ' 项选择 · ' : '') +
                   '敌人 ' + g.enemies.length + '/' + C.spawn.maxOnScreen +
                   (g.stats.magnet > 0 ? ' · 🧲 磁铁 ' + Math.ceil(g.stats.magnet) + 's' : '') +
                   (g.reactionCombo > 0 ? ' · 元素连击 ×' + g.reactionCombo : '') +
                   (g.curseWavesLeft > 0 ? ' · 诅咒 ' + g.curseWavesLeft + ' 波' : '') +
+                  (g.forcedCritCharges > 0 ? ' · 必暴击 ×' + g.forcedCritCharges : '') +
                   (g.surge ? ' · 怪潮 ' + Math.ceil(g.surge.left) + 's' : '');
 
             this.syncStatPanel(g);
@@ -1605,10 +1746,21 @@ window.SR = window.SR || {};
                     return s.def.icon + ' ' + s.def.name + ' ' + Math.ceil(s.timeLeft) + 's';
                 }).join('、') : '暂无卷轴（临时 buff）';
             const questText = g.quest && !g.quest.done ? '📜 ' + g.quest.def.goal : '当前无进行中任务';
+            const mutationText = (function () {
+                if (!g.mutation) return '标准（无变异）';
+                const m = C.mutations.find(function (x) { return x.id === g.mutation; });
+                return m ? m.icon + ' ' + m.name + ' · ' + m.desc : g.mutation;
+            })();
+            const pactText = g.stagePacts.length ? g.stagePacts.map(function (id) {
+                const p = C.stagePacts.find(function (x) { return x.id === id; });
+                return p ? p.icon + ' ' + p.name : id;
+            }).join('、') : '尚未选择（击败第 1、2 关首领后二选一）';
             $('bonusList').innerHTML =
                 '<div>遗物：' + relicText + '</div>' +
                 '<div>卷轴：' + scrollText + '</div>' +
                 '<div>任务：' + questText + '</div>' +
+                '<div>开局变异：' + mutationText + '</div>' +
+                '<div>星轨赌约：' + pactText + '</div>' +
                 '<div>经验拾取：默认贴近 ' + C.player.pickupRadius + 'px 拾取 · 磁铁卡激活 ' +
                 C.stats.magnetDuration + ' 秒全屏吸附</div>';
         }

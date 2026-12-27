@@ -5,7 +5,7 @@ window.SR = window.SR || {};
 
     const C = SR.CONFIG;
     const SNAPSHOT_KEY = 'sr_starlight_corridor_snapshot';
-    const SNAPSHOT_VERSION = 1;
+    const SNAPSHOT_VERSION = 2;
     const SNAPSHOT_SKIP = { rng: 1, onChange: 1, character: 1, theme: 1, map: 1, input: 1 };
     const SEPARATION_CELL = 80;      // 敌人分离空间哈希格宽（px）
     const SFX_REACTION_CD = 0.08;    // 范围连锁反应音效节流（秒）
@@ -39,6 +39,10 @@ window.SR = window.SR || {};
                 ? options.themeId : C.dungeon.mapOrder[0];
             this.rng = SR.createRng(SR.hashSeed(this.seedText + '|' + (options.characterId || 'reginald')
                 + '|' + mapId));
+            // 开局变异不改变主 rng 派生与序列；随机变异由菜单用独立派生 RNG 决定
+            this.mutation = options.mutation && C.mutations.some(function (m) { return m.id === options.mutation; })
+                ? options.mutation : null;
+            this.mutationBurnTimer = 0;
             this.character = C.characters.find(function (c) { return c.id === options.characterId; }) || C.characters[0];
             this.theme = C.dungeon.themes[mapId];
             this.map = this.theme;
@@ -71,6 +75,15 @@ window.SR = window.SR || {};
             this.fusions = [];              // 6 级 / 12 级各融合一次，最多两次
             this.contract = false;
             this.relics = [];
+            this.relicFlags = {};       // 规则型遗物 effect 标记，不借用 stat 字段污染属性卡面板
+            this.xpOrbCount = 0;        // 拾取转化：经验球计数
+            this.forcedCritCharges = 0; // 拾取转化：下次攻击必暴击次数
+            this.stagePacts = [];       // 关间「星轨赌约」已选列表（命名避让 this.contract 单法术契约）
+            this.stagePactChoices = [];
+            this.pactSelected = true;   // 标准模式开局无待选赌约
+            this.pactStep = 0;
+            this.endlessPact = false;
+            this.relicChoices = [];     // 诅咒免疫：2 件遗物二选一
             this.scrolls = [];
             this.cards = [];                // 已选属性卡
 
@@ -161,6 +174,66 @@ window.SR = window.SR || {};
         mapDifficulty() {
             const stageMult = C.progression.stageDifficulty[Math.min(this.stageIndex, C.progression.stages - 1)];
             return this.map.difficulty * stageMult * (1 + this.endlessCycle * C.endless.difficultyPerCycle);
+        }
+
+        /* ---------- 星轨赌约 / 开局变异 / 规则型遗物读取点（仅在对应条件生效，标准模式全为恒等） ---------- */
+
+        hasPact(id) { return this.stagePacts.indexOf(id) >= 0; }
+
+        comboWindow() {
+            return Math.max(1.5, C.elements.comboWindow - (this.hasPact('overload_element') ? 1 : 0));
+        }
+
+        upgradeCardCount() { return C.cards.choicesPerLevel + (this.hasPact('minimalism') ? 1 : 0); }
+
+        cardDrawOptions() { return this.hasPact('minimalism') ? { maxInc: 0.29 } : null; }
+
+        dashCooldownTotal() {
+            let cd = C.player.dashCooldown;
+            if (this.hasPact('fragile_ward')) cd -= 1.2;
+            if (this.mutation === 'bullet_hell') cd -= 1.5;
+            return Math.max(0.6, cd);
+        }
+
+        xpMultiplier() {
+            return (this.hasPact('greedy_orbit') ? 1.3 : 1) * (this.mutation === 'swarm_surge' ? 1.35 : 1);
+        }
+
+        // 击败第 1、2 关 Boss（及无尽 Boss）后按主 rng 抽 2 条；UI 首次渲染关间面板时调用，不污染战斗随机序列
+        ensureStagePactChoices() {
+            if (this.phase !== 'boss_clear' || this.pactStep === this.clearedBosses) return;
+            this.pactStep = this.clearedBosses;
+            this.pactSelected = false;
+            this.stagePactChoices = this.rng.shuffle(C.stagePacts.slice()).slice(0, 2);
+        }
+
+        chooseStagePact(id) {
+            if (this.phase !== 'boss_clear' || this.pactSelected) return false;
+            const pact = this.stagePactChoices.find(function (p) { return p.id === id; });
+            if (!pact) return false;
+            this.stagePacts.push(pact.id);
+            this.pactSelected = true;
+            this.stagePactChoices = [];
+            if (pact.id === 'fragile_ward') {
+                this.player.maxHp = Math.max(1, Math.round(this.player.maxHp * 0.85));
+                this.player.hp = Math.min(this.player.hp, this.player.maxHp);
+                this.lifestealBudget = Math.min(this.lifestealBudget,
+                    this.player.maxHp * C.stats.lifestealCardBudget);
+            }
+            if (this.stagePacts.length >= 3) this.unlockMetaAchievement('three_pacts');
+            this.setBanner('星轨赌约：' + pact.icon + ' ' + pact.name + ' · ' + pact.desc, 2.2);
+            this.emit();
+            return true;
+        }
+
+        countXpOrb() {
+            if (!this.relicFlags.xp_convert) return;
+            this.xpOrbCount++;
+            if (this.xpOrbCount >= 10) {
+                this.xpOrbCount -= 10;
+                this.forcedCritCharges = Math.min(5, this.forcedCritCharges + 1);
+                this.addFloat(this.player.x, this.player.y - 46, '必暴击就绪', '#ffd54f');
+            }
         }
 
         enterRoom(type, initial) {
@@ -258,13 +331,14 @@ window.SR = window.SR || {};
             this.waveSpawned = 0;
             this.spawnAccumulator = 0;
             const curseMult = this.curseWavesLeft > 0 ? this.curseWaveMult : 1;
+            const pactWaveMult = this.hasPact('greedy_orbit') ? 1.2 : 1;
             this.waveTarget = Math.min(C.progression.waveTargetCap,
                 Math.max(4, Math.round((4 + this.wave * C.progression.waveTargetGrowth) *
-                    this.map.waveMult * (1 + this.endlessCycle * 0.2) * curseMult)));
+                    this.map.waveMult * (1 + this.endlessCycle * 0.2) * curseMult * pactWaveMult)));
             if (this.curseWavesLeft > 0) this.curseWavesLeft--;
             this.setBanner('第 ' + this.wave + ' 波怪潮' +
-                (curseMult > 1 ? ' · 诅咒 +30%' : '') + ' · 下一首领 ' +
-                this.bossCountdownText(), 1.4);
+                (curseMult > 1 ? ' · 诅咒 +' + Math.round((curseMult - 1) * 100) + '%' : '') +
+                ' · 下一首领 ' + this.bossCountdownText(), 1.4);
         }
 
         bossCountdownText() {
@@ -376,7 +450,13 @@ window.SR = window.SR || {};
 
         /* 进入下一关：角色属性、卡牌、等级与怪物随时间成长全部保留，仅提升关卡难度 */
         nextStage() {
-            if (this.phase !== 'boss_clear' || this.clearedBosses >= C.progression.stages) return;
+            if (this.phase !== 'boss_clear') return;
+            if (this.pactStep === this.clearedBosses && !this.pactSelected) return;
+            if (this.endlessPact && this.clearedBosses >= C.progression.stages) {
+                this.continueEndless();
+                return;
+            }
+            if (this.clearedBosses >= C.progression.stages) return;
             this.stageIndex++;
             this.roomInFloor = Math.min(C.dungeon.roomsPerMap, this.stageIndex + 1);
             this.player.hp = Math.min(this.player.maxHp,
@@ -466,7 +546,8 @@ window.SR = window.SR || {};
             const stageMult = C.progression.stageDifficulty[Math.min(this.stageIndex, C.progression.stages - 1)];
             const timeHp = 1 + this.runTime / 60 * C.scaling.hpPerMinute;
             const hpMult = C.boss.baseHpScale * stageMult * this.map.bossHpMult *
-                timeHp * (1 + this.endlessCycle * C.endless.bossHpPerCycle);
+                timeHp * (1 + this.endlessCycle * C.endless.bossHpPerCycle) *
+                (this.mutation === 'element_boon' ? 1.25 : 1);
             const damageScale = this.map.bossDamageMult * stageMult *
                 (1 + this.endlessCycle * C.endless.difficultyPerCycle);
             const maxHp = Math.round(t.hp * hpMult);
@@ -681,9 +762,12 @@ window.SR = window.SR || {};
                         h.tick = 0.45;
                         this.forEachTarget((e) => {
                             if (dist(e, h) <= h.r + e.radius) {
+                                if (h.element === 'fire' && this.relicFlags.ember_core) {
+                                    e.status.fire = C.elements.duration;
+                                }
                                 const hit = this.computeHitDamage(false, e);
                                 this.damageEnemy(e, hit.value * (h.damageMult || 0.45),
-                                    '日冕灼场', h.element, hit.crit);
+                                    h.element === 'fire' ? '余烬火格' : '日冕灼场', h.element, hit.crit);
                             }
                         });
                     }
@@ -715,11 +799,12 @@ window.SR = window.SR || {};
             }
             this.gainXp(140 * (1 + this.stageIndex) * (1 + this.endlessCycle * C.endless.difficultyPerCycle));
             this.setBanner('♛ 首领「' + name + '」已击败！', 2.4);
-            if (this.clearedBosses >= C.progression.stages) {
+            if (this.clearedBosses >= C.progression.stages && !this.endlessMode) {
                 this.phase = 'victory_choice';
                 this.statsRuntime.causeOfDeath = '主动结算通关';
             } else {
                 this.phase = 'boss_clear';
+                this.endlessPact = !!this.endlessMode;
             }
             this.emit();
         }
@@ -732,6 +817,7 @@ window.SR = window.SR || {};
 
         continueEndless() {
             this.endlessMode = true;
+            this.endlessPact = false;
             this.endlessCycle++;
             this.phase = 'playing';
             this.nextBossAt = this.stageClock + C.progression.endlessBossInterval;
@@ -787,6 +873,7 @@ window.SR = window.SR || {};
             let rate = s.baseRate + s.ratePerMinute * Math.floor(this.runTime / 60);
             rate = Math.min(s.maxRate, rate) * (1 + this.endlessCycle * C.endless.spawnRatePerCycle);
             if (this.surge) rate *= s.surgeMultiplier;
+            if (this.mutation === 'swarm_surge') rate *= 1.35;
             return rate;
         }
 
@@ -889,7 +976,10 @@ window.SR = window.SR || {};
             const scroll = this.scrolls.find(function (s) { return s.def.cooldownMult; });
             const scrollFactor = scroll ? scroll.def.cooldownMult : 1;
             const contractFactor = this.contract ? C.contract.cooldownMult : 1;
-            return C.player.attackInterval * this.stats.attackIntervalMult * scrollFactor * contractFactor;
+            const furyFactor = this.relicFlags.low_hp_fury && this.player.hp < this.player.maxHp * 0.35
+                ? 1 / 1.35 : 1;
+            return C.player.attackInterval * this.stats.attackIntervalMult * scrollFactor *
+                contractFactor * furyFactor;
         }
 
         elementForHit() {
@@ -900,7 +990,9 @@ window.SR = window.SR || {};
 
         computeHitDamage(isSignature, target) {
             let dmg = SR.normalDamageOf(this.stats);
-            const crit = this.rng.next() < this.stats.critRate;
+            const forcedCrit = this.forcedCritCharges > 0;
+            const crit = forcedCrit || this.rng.next() < this.stats.critRate;
+            if (forcedCrit) this.forcedCritCharges--;
             if (crit) dmg *= this.stats.critDamage;
             dmg *= 1 + (this.character.sunDamage || 0) + (this.character.moonDamage || 0);
             if (isSignature && this.contract) dmg *= C.contract.damageMult;
@@ -959,11 +1051,23 @@ window.SR = window.SR || {};
 
             if (inp.dash && p.dashCd <= 0) {
                 inp.dash = false;
-                p.dashCd = C.player.dashCooldown;
+                p.dashCd = this.dashCooldownTotal();
                 p.dashTimer = C.player.dashDuration;
                 const dlen = len || 1;
                 p.dashVx = (len ? dx : Math.cos(p.aimAngle)) * C.stats.moveSpeed * C.player.dashSpeedMult;
                 p.dashVy = (len ? dy : Math.sin(p.aimAngle)) * C.stats.moveSpeed * C.player.dashSpeedMult;
+                if (this.relicFlags.dash_echo) {
+                    const vlen = Math.hypot(p.dashVx, p.dashVy) || 1;
+                    for (let i = 1; i <= 3; ++i) {
+                        this.pendingBlasts.push({
+                            x: p.x + p.dashVx / vlen * i * 28,
+                            y: p.y + p.dashVy / vlen * i * 28,
+                            r: 52, damage: SR.normalDamageOf(this.stats) * 0.65,
+                            element: null, crit: false, source: '闪避残影',
+                            color: '#b57cff', timeLeft: 0.4,
+                        });
+                    }
+                }
                 SR.SFX && SR.SFX.dash && SR.SFX.dash();
             }
             const scrollSpeed = this.scrolls.find(function (s) { return s.def.speedMult; });
@@ -1209,12 +1313,14 @@ window.SR = window.SR || {};
                 life: opts.boomerang ? 1.1 : 1.5, maxLife: opts.boomerang ? 1.1 : 1.5,
                 homing: !!opts.homing, boomerang: !!opts.boomerang,
                 signature: !!opts.signature, moonFrost: !!opts.moonFrost,
+                prismBounced: !!opts.prismBounced,
                 hitSet: opts.hitSet || [], returned: false,
                 originX: x, originY: y,
             });
         }
 
         spawnEnemyProjectile(x, y, tx, ty, speed, damage, color, homing) {
+            if (this.mutation === 'bullet_hell') speed *= 1.25;
             const a = Math.atan2(ty - y, tx - x);
             this.projectiles.push({
                 friendly: false, x: x, y: y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
@@ -1434,6 +1540,18 @@ window.SR = window.SR || {};
                                 e.status.acidStacks = Math.min(C.elements.acidMaxStacks,
                                     e.status.acidStacks + 1);
                             }
+                            if (this.relicFlags.prism_lens && !b.prismBounced) {
+                                const next = this.nearestEnemy(e, 120, b.hitSet.concat([e]));
+                                if (next) {
+                                    b.prismBounced = true;
+                                    const na = Math.atan2(next.y - e.y, next.x - e.x);
+                                    const off = (e.radius || 12) + 8;
+                                    this.spawnPlayerProjectile(
+                                        e.x + Math.cos(na) * off, e.y + Math.sin(na) * off,
+                                        na, b.speed * 0.9, 0.6, b.element, 0, '弹射棱镜', 5,
+                                        { prismBounced: true, hitSet: b.hitSet.concat([e]) });
+                                }
+                            }
                             if (b.pierce > 0) { b.pierce--; }
                             else if (!b.boomerang) { b.life = 0; return false; }
                         }
@@ -1486,7 +1604,7 @@ window.SR = window.SR || {};
             if (!this.reactionComboCd || this.reactionComboCd <= 0) {
                 this.reactionCombo++;
                 this.reactionComboCd = REACTION_COMBO_CD;
-                this.reactionComboTimer = C.elements.comboWindow;
+                this.reactionComboTimer = this.comboWindow();
                 this.reactionFlash = C.elements.comboFlash;
                 this.statsRuntime.maxReactionCombo = Math.max(
                     this.statsRuntime.maxReactionCombo || 0, this.reactionCombo);
@@ -1500,18 +1618,19 @@ window.SR = window.SR || {};
                 SR.SFX && SR.SFX.reaction && SR.SFX.reaction(pitch);
                 this.sfxReactionCd = SFX_REACTION_CD;
             }
+            const reactionMult = this.hasPact('overload_element') ? 1.5 : 1;
             if (key === 'overload' || key === 'shock_spread') {
                 this.addFx({ type: 'ring', x: enemy.x, y: enemy.y, r: 95,
                     color: C.elements.colors.lightning, life: 0.35, maxLife: 0.35 });
                 this.forEachTarget((other) => {
                     if (dist(enemy, other) <= 95) {
-                        this.damageEnemy(other, SR.normalDamageOf(this.stats) * 0.55,
+                        this.damageEnemy(other, SR.normalDamageOf(this.stats) * 0.55 * reactionMult,
                             SR.REACTIONS[key].name, null, false, true);
                     }
                 });
             } else if (key === 'corrosive_burn') {
                 enemy.status.fire = C.elements.duration * 1.5;
-                this.damageEnemy(enemy, SR.normalDamageOf(this.stats) * 0.4,
+                this.damageEnemy(enemy, SR.normalDamageOf(this.stats) * 0.4 * reactionMult,
                     SR.REACTIONS[key].name, null, false, true);
             } else if (key === 'brittle') {
                 enemy.status.vulnerable = 4;
@@ -1521,11 +1640,17 @@ window.SR = window.SR || {};
 
         damageEnemy(enemy, amount, source, element, crit, silent) {
             if (!enemy || enemy.hp <= 0) return;
+            let dmg = amount;
+            if (this.relicFlags.combo_resonance && this.reactionCombo > 0) {
+                dmg *= 1 + Math.min(0.30, this.reactionCombo * 0.03);
+            }
+            if (this.mutation === 'flame_age' && (source === '灼烧' || element === 'fire')) {
+                dmg *= 1.6;
+            }
             if (enemy.isBoss) {
-                this.applyDamageToBoss(amount, source, element, crit, silent);
+                this.applyDamageToBoss(dmg, source, element, crit, silent);
                 return;
             }
-            let dmg = amount;
             if (enemy.status.acidStacks > 0) dmg *= 1 + enemy.status.acidStacks * C.elements.acidDefPerStack;
             if (enemy.shield > 0 && !silent) {
                 const absorbed = Math.min(enemy.shield, dmg);
@@ -1611,6 +1736,7 @@ window.SR = window.SR || {};
             dmg *= 1 - (this.character.damageReduction || 0);
             const barrier = this.scrolls.find(function (s) { return s.def.drAdd; });
             if (barrier) dmg *= 1 - barrier.def.drAdd;
+            if (this.relicFlags.low_hp_fury && p.hp < p.maxHp * 0.35) dmg *= 1.2;
             dmg = Math.max(1, dmg);
             p.hp -= dmg;
             p.invuln = C.player.invuln;
@@ -1639,7 +1765,13 @@ window.SR = window.SR || {};
             this.addFx({ type: 'ring', x: enemy.x, y: enemy.y, r: enemy.radius * 2.4,
                 color: enemy.color, life: 0.25, maxLife: 0.25 });
             const orbXp = Math.round(enemy.xp);
+            if (this.relicFlags.ember_core) {
+                this.hazards.push({ type: 'sun_field', x: enemy.x, y: enemy.y, r: 40,
+                    damageMult: 0.35, element: 'fire', timeLeft: 1.0, tick: 0.2,
+                    color: '#ff7a59' });
+            }
             if (this.stats.magnet > 0) {
+                this.countXpOrb();
                 this.gainXp(orbXp);
                 this.addFloat(enemy.x, enemy.y - 16, '磁铁吸附 +' + orbXp + ' XP', '#7bdff2');
             } else {
@@ -1679,6 +1811,7 @@ window.SR = window.SR || {};
                 }
                 if (d <= p.radius + orb.radius + 4) {
                     orb.taken = true;
+                    this.countXpOrb();
                     this.gainXp(orb.xp);
                     SR.SFX && SR.SFX.pickup && SR.SFX.pickup();
                 }
@@ -1724,20 +1857,27 @@ window.SR = window.SR || {};
             }
         }
 
-        openRelic(chest) {
-            const cursed = !!chest.cursed;
-            const pool = cursed
-                ? C.bonuses.relics.filter(function (r) {
-                    return C.bonuses.cursedRelicPool.indexOf(r.id) >= 0;
-                }) : C.bonuses.relics;
-            const relic = this.rng.pick(pool.length ? pool : C.bonuses.relics);
+        // 规则型遗物的 effect 分发：只设置 relicFlags 与对应运行时状态，不借用 stat 字段
+        applyRelicEffect(relic) {
+            this.relicFlags[relic.effect] = true;
+            if (relic.effect === 'blood_pact') {
+                this.player.maxHp = Math.max(1, Math.round(this.player.maxHp * 0.80));
+                this.player.hp = Math.min(this.player.hp, this.player.maxHp);
+                this.stats.lifesteal = Math.min(C.stats.lifestealCap, this.stats.lifesteal + 0.08);
+                this.lifestealBudget = Math.min(this.lifestealBudget,
+                    this.player.maxHp * C.stats.lifestealCardBudget);
+            }
+            if (relic.effect === 'xp_convert') {
+                this.xpOrbCount = 0;
+                this.forcedCritCharges = 0;
+            }
+            this.unlockMetaAchievement('rule_relic');
+        }
+
+        grantRelic(relic, chest) {
             this.relics.push(relic);
             metaCodex('relic', relic.id, this);
             metaStat('relicsOpened', 1);
-            if (cursed) {
-                metaStat('curseChests', 1);
-                this.unlockMetaAchievement('cursed_chest');
-            }
             if (relic.hpAdd) {
                 this.player.maxHp += relic.hpAdd;
                 this.player.hp = Math.min(this.player.maxHp, this.player.hp + relic.hpAdd);
@@ -1752,17 +1892,57 @@ window.SR = window.SR || {};
                     this.stats.attackIntervalMult = Math.max(C.stats.attackIntervalMultMin, this.stats.attackIntervalMult);
                 }
             }
+            if (relic.effect) this.applyRelicEffect(relic);
+            SR.SFX && SR.SFX.levelup && SR.SFX.levelup();
+        }
+
+        openRelic(chest) {
+            const cursed = !!chest.cursed;
+            const pool = cursed
+                ? C.bonuses.relics.filter(function (r) {
+                    return C.bonuses.cursedRelicPool.indexOf(r.id) >= 0;
+                }) : C.bonuses.relics;
+            const relic = this.rng.pick(pool.length ? pool : C.bonuses.relics);
+            this.grantRelic(relic, chest);
             if (cursed) {
+                metaStat('curseChests', 1);
+                this.unlockMetaAchievement('cursed_chest');
                 this.curseWavesLeft = C.bonuses.curseWaveCount;
-                this.curseWaveMult = C.bonuses.curseWaveMult;
+                this.curseWaveMult = this.relicFlags.curse_ward ? 1.10 : C.bonuses.curseWaveMult;
+                const cursePct = Math.round((this.curseWaveMult - 1) * 100);
                 this.setBanner('诅咒宝箱：' + relic.icon + ' ' + relic.name + '（' + relic.desc +
-                    '）· 接下来 ' + this.curseWavesLeft + ' 波怪潮 +30%', 2.8);
+                    '）· 接下来 ' + this.curseWavesLeft + ' 波怪潮 +' + cursePct + '%', 2.8);
                 this.addFloat(chest.x, chest.y - 32,
-                    '诅咒代价：怪潮 +30% ×' + this.curseWavesLeft + ' · 遗物 +', '#d46bff');
+                    '诅咒代价：怪潮 +' + cursePct + '% ×' + this.curseWavesLeft + ' · 遗物 +', '#d46bff');
+                if (this.relicFlags.curse_ward) {
+                    const picks = this.rng.shuffle(C.bonuses.relics.filter(function (r) {
+                        return !r.effect;
+                    })).slice(0, 2);
+                    this.pendingChoices.push({ type: 'relic', options: picks });
+                    this.setBanner('诅咒免疫生效：怪潮 +10% · 2 件遗物二选一已加入右上角悬浮窗', 2.4);
+                }
             } else {
                 this.setBanner('遗物获得：' + relic.icon + ' ' + relic.name + '（' + relic.desc + '）', 2.4);
             }
-            SR.SFX && SR.SFX.levelup && SR.SFX.levelup();
+        }
+
+        // 诅咒免疫附加的 2 件遗物二选一（非打断式，进入右上角 pendingChoices 队列）
+        openRelicChoices(options) {
+            this.relicChoices = (options && options.length ? options : []).slice();
+            if (!this.relicChoices.length) return false;
+            this.phase = 'relic';
+            this.emit();
+            return true;
+        }
+
+        chooseRelic(index) {
+            if (this.phase !== 'relic' || !this.relicChoices[index]) return;
+            const relic = this.relicChoices[index];
+            this.grantRelic(relic, null);
+            this.setBanner('诅咒免疫二选一：' + relic.icon + ' ' + relic.name + '（' + relic.desc + '）', 2.4);
+            this.relicChoices = [];
+            this.phase = 'playing';
+            this.emit();
         }
 
         pickScroll(scroll) {
@@ -1789,13 +1969,23 @@ window.SR = window.SR || {};
 
         gainXp(amount) {
             if (this.phase === 'result') return;
-            this.player.xp += amount;
+            this.player.xp += amount * this.xpMultiplier();
             while (this.player.xp >= this.player.nextXp && this.player.level < 99) {
                 this.player.xp -= this.player.nextXp;
                 this.player.level++;
                 this.player.nextXp = SR.xpForLevel(this.player.level);
                 this.increaseMaxHpOnLevel();
                 this.spellLevel++;
+                if (this.mutation === 'element_boon' && this.player.level === 3 && this.elements.length < 2) {
+                    const picks = this.rng.shuffle(Object.keys(SR.ELEMENTS)).slice(0, 2);
+                    for (const id of picks) {
+                        this.elements.push(id);
+                        metaCodex('element', id, this);
+                    }
+                    this.setBanner('元素丰饶：直接铭刻 ' + picks.map(function (id) {
+                        return SR.ELEMENTS[id].name;
+                    }).join(' + '), 2.6);
+                }
                 // 不强制弹窗打断游戏：在右上角悬浮窗累积待领取选择
                 this.pendingChoices.push({ type: 'upgrade', context: 'level' });
                 if (C.elements.choiceLevels.indexOf(this.player.level) >= 0 && this.elements.length < 2) {
@@ -1825,13 +2015,14 @@ window.SR = window.SR || {};
             if (next.type === 'upgrade') this.openUpgradeChoices(next.context);
             else if (next.type === 'element') this.openElementChoices();
             else if (next.type === 'fusion') this.openFusionChoices();
+            else if (next.type === 'relic') this.openRelicChoices(next.options);
             return true;
         }
 
         openUpgradeChoices(context) {
             this.upgradeContext = context || 'level';
             this.upgradeChoices = SR.drawUpgradeOptions(this.rng, this.stats, this.stats.luck,
-                this.signatureChoice, C.cards.choicesPerLevel);
+                this.signatureChoice, this.upgradeCardCount(), this.cardDrawOptions());
             this.phase = 'upgrade';
             this.emit();
         }
@@ -1876,7 +2067,7 @@ window.SR = window.SR || {};
             if (this.phase !== 'upgrade' || this.refreshLeft <= 0) return;
             this.refreshLeft--;
             this.upgradeChoices = SR.drawUpgradeOptions(this.rng, this.stats, this.stats.luck,
-                this.signatureChoice, C.cards.choicesPerLevel);
+                this.signatureChoice, this.upgradeCardCount(), this.cardDrawOptions());
             this.emit();
         }
 
@@ -1967,6 +2158,14 @@ window.SR = window.SR || {};
             this.floats = this.floats.filter(function (f) { return f.life > 0; });
             for (const x of this.fx) x.life -= dt;
             this.fx = this.fx.filter(function (x) { return x.life > 0; });
+            if (this.mutation === 'flame_age' && !this.paused && this.phase === 'playing') {
+                this.mutationBurnTimer += dt;
+                while (this.mutationBurnTimer >= 1) {
+                    this.mutationBurnTimer -= 1;
+                    this.applyDamageToPlayer(1, '烈焰时代灼烧');
+                    if (this.phase === 'result') break;
+                }
+            }
         }
 
         updateBanner(dt) {
@@ -2070,6 +2269,13 @@ window.SR = window.SR || {};
                 contract: this.contract,
                 relics: this.relics.slice(),
                 cards: this.cards.slice(),
+                mutation: this.mutation,
+                mutationName: (C.mutations.find(function (m) { return m.id === this.mutation; }, this) || {}).name || '标准（无变异）',
+                stagePacts: this.stagePacts.slice(),
+                pactNames: this.stagePacts.map(function (id) {
+                    const p = C.stagePacts.find(function (x) { return x.id === id; });
+                    return p ? p.name : id;
+                }),
             };
         }
 
@@ -2093,8 +2299,25 @@ window.SR = window.SR || {};
 
         restore(data) {
             if (!SR.Game.isValidSnapshot(data)) return false;
+            // v1 旧快照迁移：补齐第五批新字段，不判为损坏（不消耗 rng）
+            if (data.version === 1) {
+                data.relicFlags = data.relicFlags || {};
+                data.stagePacts = data.stagePacts || [];
+                data.mutation = data.mutation || null;
+                data.stagePactChoices = data.stagePactChoices || [];
+                data.pactSelected = data.pactSelected !== false;
+                data.pactStep = data.pactStep || 0;
+                data.xpOrbCount = data.xpOrbCount || 0;
+                data.forcedCritCharges = data.forcedCritCharges || 0;
+                data.mutationBurnTimer = data.mutationBurnTimer || 0;
+                data.relicChoices = data.relicChoices || [];
+                data.endlessPact = !!data.endlessPact;
+                data.version = SNAPSHOT_VERSION;
+                data.migratedFromV1 = true;
+            }
             const ch = C.characters.find(function (c) { return c.id === data.characterId; }) || C.characters[0];
             const mapId = C.dungeon.themes[data.themeId] ? data.themeId : C.dungeon.mapOrder[0];
+            this.mutation = data.mutation || null;
             this.character = ch;
             this.theme = C.dungeon.themes[mapId];
             this.map = this.theme;
@@ -2128,7 +2351,7 @@ window.SR = window.SR || {};
     Game.REACTION_COMBO_CD = REACTION_COMBO_CD;
     Game.FX_LIMIT = FX_LIMIT;
     Game.isValidSnapshot = function (data) {
-        return !!(data && data.version === SNAPSHOT_VERSION &&
+        return !!(data && (data.version === SNAPSHOT_VERSION || data.version === 1) &&
             typeof data.seedText === 'string' && typeof data.rngState === 'number' &&
             data.player && data.stats && data.statsRuntime);
     };

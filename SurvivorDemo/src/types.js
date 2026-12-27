@@ -62,16 +62,18 @@ window.SR = window.SR || {};
     };
 
     /* 幸运提高高品质（高增幅）卡牌概率：返回值 0.10~0.50 */
-    SR.rollCardIncrease = function (rng, luck) {
+    SR.rollCardIncrease = function (rng, luck, maxInc) {
         const bias = Math.min(C.cards.luckBiasCap, Math.max(0, luck) * C.cards.luckBiasPerPoint);
         const raw = rng.next();
         const shaped = Math.pow(raw, 1 - bias);
-        const inc = C.cards.minIncrease + shaped * (C.cards.maxIncrease - C.cards.minIncrease);
-        return Math.round(Math.min(C.cards.maxIncrease, Math.max(C.cards.minIncrease, inc)) * 100) / 100;
+        const cap = maxInc === undefined ? C.cards.maxIncrease : maxInc;
+        const inc = C.cards.minIncrease + shaped * (cap - C.cards.minIncrease);
+        return Math.round(Math.min(cap, Math.max(C.cards.minIncrease, inc)) * 100) / 100;
     };
 
-    /* 抽取三张属性卡：攻击范围爆率明显降低，攻击间隔卡按减幅生效 */
-    SR.drawStatCards = function (rng, stats, luck, count) {
+    /* 抽取属性卡：攻击范围爆率明显降低，攻击间隔卡按减幅生效；极简主义赌约传 maxInc=0.29 只出白/蓝 */
+    SR.drawStatCards = function (rng, stats, luck, count, opts) {
+        const maxInc = opts && opts.maxInc;
         let pool = C.cards.statKeys.filter(function (k) {
             if (k === 'lifesteal' && stats.lifesteal >= C.stats.lifestealCap) return false;
             if (k === 'magnet' && stats.magnet >= C.stats.magnetMaxDuration - 1) return false;
@@ -90,7 +92,7 @@ window.SR = window.SR || {};
         for (let i = 0; i < n; ++i) {
             const key = keys[i];
             const meta = C.statMeta[key];
-            const inc = SR.rollCardIncrease(rng, luck);
+            const inc = SR.rollCardIncrease(rng, luck, maxInc);
             const before = stats[key];
             let after = before;
             let desc = meta.desc;
@@ -123,13 +125,13 @@ window.SR = window.SR || {};
     };
 
     /* 三选一升级：未选定专属流派时必带 1 张角色特色卡（选一后另一分支不再刷新） */
-    SR.drawUpgradeOptions = function (rng, stats, luck, signatureChoice, count) {
+    SR.drawUpgradeOptions = function (rng, stats, luck, signatureChoice, count, opts) {
         const n = count || C.cards.choicesPerLevel;
-        const statCards = SR.drawStatCards(rng, stats, luck, n);
+        const statCards = SR.drawStatCards(rng, stats, luck, n, opts);
         const pool = C.signatureCards[stats.signatureChar || 'reginald'] || [];
         if (signatureChoice || !pool.length) return statCards;
         const pick = pool[Math.floor(rng.next() * pool.length)];
-        const inc = SR.rollCardIncrease(rng, luck);
+        const inc = SR.rollCardIncrease(rng, luck, opts && opts.maxInc);
         return [{
             kind: 'signature',
             id: pick.id,

@@ -85,6 +85,7 @@ window.SR = window.SR || {};
             this.drawZone(ctx, game);
             this.drawBossTelegraph(ctx, game);
             this.drawHazards(ctx, game);
+            this.drawRelicFx(ctx, game);
             this.drawObstacles(ctx, game);
             this.drawPortals(ctx, game);
             this.drawProps(ctx, game);
@@ -375,15 +376,39 @@ window.SR = window.SR || {};
                     ctx.shadowBlur = 14;
                     ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2); ctx.stroke();
                 } else if (h.type === 'sun_field') {
-                    ctx.fillStyle = 'rgba(255, 190, 79, 0.2)';
+                    const ember = h.element === 'fire';
+                    ctx.fillStyle = ember ? 'rgba(255, 122, 89, 0.24)' : 'rgba(255, 190, 79, 0.2)';
                     ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2); ctx.fill();
-                    ctx.strokeStyle = '#ffbe4f';
+                    ctx.strokeStyle = ember ? '#ff7a59' : '#ffbe4f';
                     ctx.lineWidth = 2.5;
                     ctx.setLineDash([10, 8]);
                     ctx.lineDashOffset = -this.time * 40;
                     ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2); ctx.stroke();
                     ctx.setLineDash([]);
                 }
+                ctx.restore();
+            }
+        }
+
+        /* 闪避残影星屑：绘制 0.4 秒倒计时环，爆炸本体交由 blastArea 既有特效 */
+        drawRelicFx(ctx, game) {
+            for (const b of game.pendingBlasts || []) {
+                if (!this.inView(b.x, b.y, 20, 40)) continue;
+                ctx.save();
+                const pulse = clamp(1 - (b.timeLeft || 0) / 0.4, 0, 1);
+                ctx.translate(b.x, b.y);
+                ctx.rotate(this.time * 4);
+                ctx.fillStyle = b.color || '#b57cff';
+                ctx.strokeStyle = '#352b52';
+                ctx.lineWidth = 1.8;
+                ctx.beginPath();
+                for (let i = 0; i < 8; ++i) {
+                    const a = i * Math.PI / 4;
+                    const r = i % 2 === 0 ? 9 + pulse * 3 : 4;
+                    if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+                    else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+                }
+                ctx.closePath(); ctx.fill(); ctx.stroke();
                 ctx.restore();
             }
         }

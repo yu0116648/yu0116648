@@ -836,8 +836,8 @@ assert(/drawStickerEnemy/.test(spritesSrc) && /assets\//.test(spritesSrc) &&
 assert(SR.Meta.KEY === 'sr_starlight_corridor_meta' &&
     SR.Game.SNAPSHOT_KEY === 'sr_starlight_corridor_snapshot' &&
     SR.Meta.KEY !== SR.Game.SNAPSHOT_KEY, 'meta and snapshot use separate localStorage keys');
-assert(SR.Meta.ACHIEVEMENTS.length >= 12 && SR.Meta.ACHIEVEMENTS.length <= 15,
-    '12-15 zero-reward achievements');
+assert(SR.Meta.ACHIEVEMENTS.length >= 12 && SR.Meta.ACHIEVEMENTS.length <= 18,
+    '12-18 zero-reward achievements');
 SR.Meta.clear();
 assert(SR.Meta.recordCodex('boss', 'cyclops_shaman') &&
     !SR.Meta.recordCodex('boss', 'cyclops_shaman'), 'codex dedupes ids');
@@ -895,7 +895,7 @@ assert(C.ROOM_TYPES && Object.keys(C.ROOM_TYPES).length === 3 &&
     /SR\.Platform && SR\.Platform\.clearSnapshot/.test(engineSrc),
     'engine records codex from config ids and uses platform for snapshots');
 const htmlSrc2 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-assert(/src\/meta\.js\?v=53/.test(htmlSrc2) && /src\/platform\.js\?v=53/.test(htmlSrc2) &&
+assert(/src\/meta\.js\?v=54/.test(htmlSrc2) && /src\/platform\.js\?v=54/.test(htmlSrc2) &&
     /id="metaBtn"/.test(htmlSrc2) && /id="dailySeedBtn"/.test(htmlSrc2) &&
     /id="copyResultBtn"/.test(htmlSrc2) && /id="shareCardBtn"/.test(htmlSrc2) &&
     /id="shareModal"/.test(htmlSrc2),
@@ -1007,4 +1007,322 @@ visDoc.hidden = true;
 visHandler();
 assert(visClears === 2 && visSyncs === 1, 'clearInput still runs when already paused without double pause');
 
-console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites / reaction-combo / boss-telegraph / dash-phasing / cursed-chest / pause-snapshot / sticker-monster-art / meta-codex-achievements / daily-seed / share-card / platform-adapter / spatial-hash / viewport-culling / ambient-halo / feedback-throttle / visibility-pause / room-cache / zero-alloc-targets / hud-dirty-check / fx-cap / projectile-cull');
+// 9i. 第五批：规则型遗物 / 关间星轨赌约 / 开局变异 / 快照 v2 迁移（单局内生效，标准模式零回归）
+const ruleRelics = C.bonuses.relics.filter(function (r) { return !!r.effect; });
+const numRelics = C.bonuses.relics.filter(function (r) { return !r.effect; });
+assert(ruleRelics.length === 8 && numRelics.length === 6 &&
+    ruleRelics.every(function (r) { return C.bonuses.cursedRelicPool.indexOf(r.id) < 0; }) &&
+    C.stagePacts.length === 4 && C.mutations.length === 4,
+    '8 rule relics appended beside 6 pure numeric relics, 4 stage pacts and 4 mutations');
+assert(SR.Meta.ACHIEVEMENTS.some(function (a) { return a.id === 'rule_relic'; }) &&
+    SR.Meta.ACHIEVEMENTS.some(function (a) { return a.id === 'three_pacts'; }),
+    'two new zero-reward achievements added');
+function ruleRelic(id) {
+    return C.bonuses.relics.find(function (r) { return r.effect === id; });
+}
+function pactById(id) {
+    return C.stagePacts.find(function (p) { return p.id === id; });
+}
+
+// 标准模式与任意变异开局主 rng 序列完全一致（随机变异走独立派生 RNG）
+const stdInit = new SR.Game({ seed: 'mut-rng', characterId: 'reginald', themeId: 'hall' });
+const mutInit = new SR.Game({ seed: 'mut-rng', characterId: 'reginald', themeId: 'hall',
+    mutation: 'flame_age' });
+assert(stdInit.mutation === null && mutInit.mutation === 'flame_age' &&
+    stdInit.rng.getState() === mutInit.rng.getState() &&
+    stdInit.player.maxHp === mutInit.player.maxHp &&
+    JSON.stringify(stdInit.stats) === JSON.stringify(mutInit.stats),
+    'mutation does not alter opening state or main rng seed');
+for (let i = 0; i < 20; ++i) assert(stdInit.rng.next() === mutInit.rng.next(),
+    'mutation keeps main rng sequence identical');
+const derivedA = SR.createRng(SR.hashSeed('mut-rng|mutation'));
+const derivedB = SR.createRng(SR.hashSeed('mut-rng|mutation'));
+assert(derivedA.pick(C.mutations).id === derivedB.pick(C.mutations).id,
+    'random mutation uses deterministic derived RNG');
+
+// 8 件规则型遗物逐件验证
+SR.Meta.clear();
+const prism = new SR.Game({ seed: 'relic-prism', characterId: 'reginald', themeId: 'hall' });
+prism.grantRelic(ruleRelic('prism_lens'), null);
+const p1 = prism.spawnEnemy('slime', { x: prism.player.x + 40, y: prism.player.y });
+const p2 = prism.spawnEnemy('slime', { x: p1.x + 60, y: p1.y });
+prism.projectiles.push({ friendly: true, x: p1.x - 8, y: p1.y, vx: 100, vy: 0, speed: 100,
+    damage: 10, crit: false, element: null, pierce: 0, source: '测试', radius: 6, color: '#fff',
+    life: 1, hitSet: [], returned: false, prismBounced: false, boomerang: false, homing: false });
+prism.updateProjectiles(0.016);
+prism.updateProjectiles(0.35);
+assert(prism.relicFlags.prism_lens === true && p1.hp < p1.maxHp && p2.hp < p2.maxHp &&
+    (prism.statsRuntime.sources['输出 · 弹射棱镜'] || 0) > 0 &&
+    SR.Meta.get().achievements.indexOf('rule_relic') >= 0,
+    'prism_lens bounces one hit to another enemy within 120px and unlocks rule relic achievement');
+
+const ember = new SR.Game({ seed: 'relic-ember', characterId: 'reginald', themeId: 'hall' });
+ember.grantRelic(ruleRelic('ember_core'), null);
+const burned = ember.spawnEnemy('slime', { x: ember.player.x + 40, y: ember.player.y });
+ember.killEnemy(ember.spawnEnemy('slime', { x: burned.x, y: burned.y }), '测试');
+assert(ember.hazards.some(function (h) {
+    return h.type === 'sun_field' && h.element === 'fire' && Math.abs(h.timeLeft - 1.0) < 1e-6;
+}), 'ember_core leaves a 1-second fire tile on kill');
+ember.updateHazards(0.25);
+assert(burned.status.fire > 0, 'ember_core fire tile applies burn status');
+
+const echo = new SR.Game({ seed: 'relic-echo', characterId: 'reginald', themeId: 'hall' });
+echo.grantRelic(ruleRelic('dash_echo'), null);
+echo.input.dash = true;
+echo.updatePlayer(0.016);
+assert(echo.pendingBlasts.length === 3 &&
+    echo.pendingBlasts.every(function (b) { return Math.abs(b.timeLeft - 0.4) < 1e-6; }),
+    'dash_echo drops 3 stardust blasts along dash path exploding after 0.4s');
+const echoTarget = echo.spawnEnemy('slime', { x: echo.player.x + 60, y: echo.player.y });
+echoTarget.hp = 100000;
+const echoHp = echoTarget.hp;
+echo.updatePendingBlasts(0.42);
+assert(echo.pendingBlasts.length === 0 && echoTarget.hp < echoHp,
+    'dash_echo stardust explodes and damages nearby enemies');
+
+const blood = new SR.Game({ seed: 'relic-blood', characterId: 'reginald', themeId: 'hall' });
+const baseHp = blood.player.maxHp;
+blood.grantRelic(ruleRelic('blood_pact'), null);
+assert(blood.player.maxHp === Math.round(baseHp * 0.80) &&
+    Math.abs(blood.stats.lifesteal - 0.08) < 1e-6 &&
+    blood.lifestealBudget <= blood.player.maxHp * C.stats.lifestealCardBudget + 1e-6,
+    'blood_pact reduces maxHp 20%, adds 8% lifesteal within double caps');
+
+const comboRelic = new SR.Game({ seed: 'relic-combo', characterId: 'reginald', themeId: 'hall' });
+const comboPlain = new SR.Game({ seed: 'relic-combo', characterId: 'reginald', themeId: 'hall' });
+comboRelic.grantRelic(ruleRelic('combo_resonance'), null);
+comboRelic.reactionCombo = 10;
+const crTarget = comboRelic.spawnEnemy('slime', { x: 800, y: 800 });
+crTarget.hp = 1000;
+const cpTarget = comboPlain.spawnEnemy('slime', { x: 800, y: 800 });
+cpTarget.hp = 1000;
+comboRelic.damageEnemy(crTarget, 100, '测试', null, false, true);
+comboPlain.damageEnemy(cpTarget, 100, '测试', null, false, true);
+assert(Math.abs((1000 - crTarget.hp) - 130) < 1e-6 &&
+    Math.abs((1000 - cpTarget.hp) - 100) < 1e-6,
+    'combo_resonance adds 3% damage per combo capped at +30%');
+
+const ward = new SR.Game({ seed: 'relic-ward', characterId: 'reginald', themeId: 'hall' });
+ward.grantRelic(ruleRelic('curse_ward'), null);
+ward.openRelic({ x: ward.player.x, y: ward.player.y, cursed: true });
+assert(ward.curseWavesLeft === 2 && Math.abs(ward.curseWaveMult - 1.10) < 1e-6 &&
+    ward.pendingChoices.some(function (c) { return c.type === 'relic' && c.options.length === 2; }),
+    'curse_ward lowers curse wave bonus to +10% and grants 2-relic choice');
+ward.wave = 1; ward.startWave();
+assert(ward.banner.text.indexOf('诅咒 +10%') >= 0, 'curse_ward banner shows +10%');
+assert(ward.openPendingChoice() && ward.phase === 'relic' && ward.relicChoices.length === 2,
+    'curse_ward relic choice opens via floating choice queue');
+const relicsBeforeChoice = ward.relics.length;
+ward.chooseRelic(0);
+assert(ward.phase === 'playing' && ward.relicChoices.length === 0 &&
+    ward.relics.length === relicsBeforeChoice + 1,
+    'curse_ward relic choice applies one relic and resumes play');
+
+const convert = new SR.Game({ seed: 'relic-convert', characterId: 'reginald', themeId: 'hall' });
+convert.grantRelic(ruleRelic('xp_convert'), null);
+for (let i = 0; i < 10; ++i) convert.countXpOrb();
+assert(convert.xpOrbCount === 0 && convert.forcedCritCharges === 1,
+    'xp_convert turns every 10 picked orbs into a guaranteed crit charge');
+const critRngState = convert.rng.getState();
+const forcedHit = convert.computeHitDamage(false, null);
+assert(forcedHit.crit === true && convert.forcedCritCharges === 0 &&
+    convert.rng.getState() === critRngState,
+    'guaranteed crit consumes charge without consuming crit roll');
+
+const fury = new SR.Game({ seed: 'relic-fury', characterId: 'reginald', themeId: 'hall' });
+const furyPlain = new SR.Game({ seed: 'relic-fury', characterId: 'reginald', themeId: 'hall' });
+const intervalFull = fury.attackInterval();
+fury.grantRelic(ruleRelic('low_hp_fury'), null);
+fury.player.hp = fury.player.maxHp * 0.2;
+assert(Math.abs(fury.attackInterval() - intervalFull / 1.35) < 1e-6,
+    'low_hp_fury increases attack speed by 35% below 35% HP');
+furyPlain.player.hp = furyPlain.player.maxHp * 0.2;
+fury.player.invuln = 0; furyPlain.player.invuln = 0;
+fury.applyDamageToPlayer(10, '测试');
+furyPlain.applyDamageToPlayer(10, '测试');
+assert(Math.abs(fury.statsRuntime.damageTaken - furyPlain.statsRuntime.damageTaken * 1.2) < 1e-6,
+    'low_hp_fury increases taken damage by 20% below 35% HP');
+
+// 关间「星轨赌约」：主 rng 抽 2 条、未选不可推进、4 条效果、3 条成就
+SR.Meta.clear();
+const pactFlow = new SR.Game({ seed: 'pact-flow', characterId: 'reginald', themeId: 'hall' });
+pactFlow.startBoss(); pactFlow.boss.hp = 0; pactFlow.finishBoss();
+assert(pactFlow.phase === 'boss_clear' && pactFlow.pactSelected === true &&
+    pactFlow.stagePactChoices.length === 0, 'no pact rolled before UI enters stage clear');
+const pactRngBefore = pactFlow.rng.getState();
+pactFlow.ensureStagePactChoices();
+assert(pactFlow.rng.getState() !== pactRngBefore && pactFlow.stagePactChoices.length === 2 &&
+    pactFlow.stagePactChoices[0].id !== pactFlow.stagePactChoices[1].id &&
+    pactFlow.pactSelected === false, 'stage clear rolls 2 distinct pacts from main rng');
+pactFlow.nextStage();
+assert(pactFlow.stageIndex === 0 && pactFlow.phase === 'boss_clear',
+    'nextStage blocked until a stage pact is chosen');
+assert(pactFlow.chooseStagePact(pactFlow.stagePactChoices[0].id) && pactFlow.pactSelected === true,
+    'choosing a pact unlocks next stage');
+pactFlow.nextStage();
+assert(pactFlow.stageIndex === 1 && pactFlow.phase === 'playing', 'next stage proceeds after pact');
+
+const greedy = new SR.Game({ seed: 'pact-greedy', characterId: 'reginald', themeId: 'hall' });
+const greedyBase = new SR.Game({ seed: 'pact-greedy', characterId: 'reginald', themeId: 'hall' });
+greedy.stagePacts.push('greedy_orbit');
+greedy.wave = 1; greedy.startWave(); greedyBase.wave = 1; greedyBase.startWave();
+assert(greedy.waveTarget === Math.round(greedyBase.waveTarget * 1.2),
+    'greedy_orbit raises wave target by 20%');
+greedy.gainXp(20); greedyBase.gainXp(20);
+assert(Math.abs(greedy.player.xp - greedyBase.player.xp * 1.3) < 1e-6,
+    'greedy_orbit raises xp/drop gain by 30%');
+
+const fragile = new SR.Game({ seed: 'pact-fragile', characterId: 'reginald', themeId: 'hall' });
+const fragHp = fragile.player.maxHp;
+fragile.phase = 'boss_clear';
+fragile.stagePactChoices = [pactById('fragile_ward')];
+fragile.pactSelected = false;
+assert(fragile.chooseStagePact('fragile_ward') &&
+    fragile.player.maxHp === Math.round(fragHp * 0.85) &&
+    Math.abs(fragile.dashCooldownTotal() - (C.player.dashCooldown - 1.2)) < 1e-6,
+    'fragile_ward lowers maxHp 15% and dash cooldown by 1.2s');
+
+const overload = new SR.Game({ seed: 'pact-overload', characterId: 'reginald', themeId: 'hall' });
+const overloadPlain = new SR.Game({ seed: 'pact-overload', characterId: 'reginald', themeId: 'hall' });
+overload.stagePacts.push('overload_element');
+assert(overload.comboWindow() === C.elements.comboWindow - 1,
+    'overload_element shortens reaction combo window by 1s');
+const o1 = overload.spawnEnemy('slime', { x: 900, y: 700 });
+const o2 = overloadPlain.spawnEnemy('slime', { x: 900, y: 700 });
+o1.hp = 1000; o2.hp = 1000;
+o1.status.reactionCD = 0; o2.status.reactionCD = 0;
+overload.triggerReaction('fire', 'lightning', o1);
+overloadPlain.triggerReaction('fire', 'lightning', o2);
+assert((1000 - o1.hp) > (1000 - o2.hp) * 1.4,
+    'overload_element boosts reaction damage by 50%');
+
+const minimal = new SR.Game({ seed: 'pact-minimal', characterId: 'reginald', themeId: 'hall' });
+minimal.stagePacts.push('minimalism');
+assert(minimal.upgradeCardCount() === 4,
+    'minimalism grants one extra upgrade card');
+const miniCards = SR.drawUpgradeOptions(minimal.rng, minimal.stats, minimal.stats.luck,
+    null, minimal.upgradeCardCount(), minimal.cardDrawOptions());
+assert(miniCards.length === 4 && miniCards.every(function (c) {
+    return c.tier.id === 'common' || c.tier.id === 'elite';
+}), 'minimalism draws 4 white/blue-only cards');
+
+const threePacts = new SR.Game({ seed: 'pact-three', characterId: 'reginald', themeId: 'hall' });
+threePacts.stagePacts = ['greedy_orbit', 'fragile_ward'];
+threePacts.stagePactChoices = [pactById('minimalism')];
+threePacts.pactSelected = false;
+threePacts.phase = 'boss_clear';
+threePacts.chooseStagePact('minimalism');
+assert(SR.Meta.get().achievements.indexOf('three_pacts') >= 0,
+    'collecting 3 stage pacts in one run unlocks zero-reward achievement');
+pactFlow.clearedBosses = 3; pactFlow.endlessMode = false;
+pactFlow.phase = 'boss_clear'; pactFlow.boss = null; pactFlow.startBoss();
+pactFlow.boss.hp = 0; pactFlow.finishBoss();
+assert(pactFlow.phase === 'victory_choice', '3rd boss victory opens settlement/endless without pact');
+
+// 开局 4 条全局变异
+const flame = new SR.Game({ seed: 'mut-flame', characterId: 'reginald', themeId: 'hall',
+    mutation: 'flame_age' });
+const flamePlain = new SR.Game({ seed: 'mut-flame', characterId: 'reginald', themeId: 'hall' });
+const fBurnT = flame.spawnEnemy('slime', { x: 900, y: 700 });
+const fBurnP = flamePlain.spawnEnemy('slime', { x: 900, y: 700 });
+fBurnT.hp = 1000; fBurnP.hp = 1000;
+flame.damageEnemy(fBurnT, 10, '灼烧', null, false, true);
+flamePlain.damageEnemy(fBurnP, 10, '灼烧', null, false, true);
+assert(Math.abs((1000 - fBurnT.hp) - 16) < 1e-6 && Math.abs((1000 - fBurnP.hp) - 10) < 1e-6,
+    'flame_age boosts fire/burn damage by 60%');
+flame.player.hp = flame.player.maxHp; flame.player.invuln = 0;
+flame.updateEffects(1.05);
+assert(flame.player.hp < flame.player.maxHp && flame.statsRuntime.damageTaken >= 1,
+    'flame_age burns player 1 HP per second via existing damage path');
+const hpPaused = flame.player.hp;
+flame.paused = true;
+flame.updateEffects(5);
+assert(flame.player.hp === hpPaused, 'mutation burn does not tick while paused');
+
+const swarm = new SR.Game({ seed: 'mut-swarm', characterId: 'reginald', themeId: 'hall',
+    mutation: 'swarm_surge' });
+const swarmPlain = new SR.Game({ seed: 'mut-swarm', characterId: 'reginald', themeId: 'hall' });
+assert(Math.abs(swarm.spawnRate() - swarmPlain.spawnRate() * 1.35) < 1e-6,
+    'swarm_surge raises spawn rate by 35%');
+swarm.gainXp(20); swarmPlain.gainXp(20);
+assert(Math.abs(swarm.player.xp - swarmPlain.player.xp * 1.35) < 1e-6,
+    'swarm_surge raises xp gain by 35%');
+
+const hell = new SR.Game({ seed: 'mut-hell', characterId: 'reginald', themeId: 'hall',
+    mutation: 'bullet_hell' });
+assert(Math.abs(hell.dashCooldownTotal() - (C.player.dashCooldown - 1.5)) < 1e-6,
+    'bullet_hell lowers dash cooldown by 1.5s');
+hell.spawnEnemyProjectile(100, 100, 200, 100, 100, 5, '#fff', false);
+const hpProj = hell.projectiles[hell.projectiles.length - 1];
+assert(Math.abs(Math.hypot(hpProj.vx, hpProj.vy) - 125) < 1e-6,
+    'bullet_hell raises enemy projectile speed by 25%');
+
+const boon = new SR.Game({ seed: 'mut-boon', characterId: 'reginald', themeId: 'hall',
+    mutation: 'element_boon' });
+const boonPlain = new SR.Game({ seed: 'mut-boon', characterId: 'reginald', themeId: 'hall' });
+boon.gainXp(180);
+assert(boon.player.level === 3 && boon.elements.length === 2,
+    'element_boon grants 2 elements at level 3 directly');
+boonPlain.rng.setState(boon.rng.getState());
+boon.startBoss(); boonPlain.startBoss();
+assert(boon.boss.template.id === boonPlain.boss.template.id &&
+    Math.abs(boon.boss.maxHp - boonPlain.boss.maxHp * 1.25) <= 2,
+    'element_boon raises boss HP by 25%');
+
+// 快照 v2 与 v1 迁移、死亡归零
+assert(SR.Game.SNAPSHOT_VERSION === 2, 'snapshot version bumped to 2');
+const v2 = new SR.Game({ seed: 'snap-v2', characterId: 'reginald', themeId: 'hall',
+    mutation: 'swarm_surge' });
+v2.relicFlags.prism_lens = true;
+v2.stagePacts.push('greedy_orbit');
+SR.Game.saveSnapshot(v2);
+const d2 = SR.Game.loadSnapshot();
+assert(d2 && d2.version === 2 && d2.mutation === 'swarm_surge' &&
+    d2.relicFlags.prism_lens === true && d2.stagePacts[0] === 'greedy_orbit',
+    'v2 snapshot stores relicFlags, stagePacts and mutation');
+const snapRestoreV2 = new SR.Game({ seed: 'snap-v2', characterId: 'reginald', themeId: 'hall' });
+assert(snapRestoreV2.restore(d2) && snapRestoreV2.mutation === 'swarm_surge' &&
+    snapRestoreV2.relicFlags.prism_lens === true &&
+    snapRestoreV2.stagePacts[0] === 'greedy_orbit' && snapRestoreV2.rng.getState() === d2.rngState,
+    'v2 snapshot restores exact rng and new fields');
+const d1 = JSON.parse(JSON.stringify(d2));
+d1.version = 1;
+delete d1.relicFlags; delete d1.stagePacts; delete d1.mutation;
+delete d1.stagePactChoices; delete d1.pactSelected; delete d1.pactStep;
+store[SR.Game.SNAPSHOT_KEY] = JSON.stringify(d1);
+const legacy = SR.Game.loadSnapshot();
+const snapRestoreV1 = new SR.Game({ seed: 'snap-v2', characterId: 'reginald', themeId: 'hall' });
+assert(!!legacy && snapRestoreV1.restore(legacy) && legacy.version === 2 &&
+    legacy.migratedFromV1 === true && snapRestoreV1.mutation === null &&
+    Object.keys(snapRestoreV1.relicFlags).length === 0 &&
+    snapRestoreV1.stagePacts.length === 0 && snapRestoreV1.pactSelected === true &&
+    snapRestoreV1.rng.getState() === d2.rngState,
+    'v1 snapshot migrates to v2 with default fields and preserves rng');
+v2.finishRun(false);
+const afterDeath = new SR.Game({ seed: 'snap-v2', characterId: 'reginald', themeId: 'hall' });
+assert(SR.Game.loadSnapshot() === null && afterDeath.mutation === null &&
+    afterDeath.stagePacts.length === 0 && Object.keys(afterDeath.relicFlags).length === 0 &&
+    afterDeath.player.maxHp === 100 * afterDeath.character.hpMult &&
+    SR.Meta.get().stats.totalRuns > 0 &&
+    SR.Meta.get().achievements.indexOf('three_pacts') >= 0,
+    'death clears v2 in-run state while meta achievements persist');
+const rSummary = afterDeath.resultSummary();
+assert(rSummary.mutation === null && rSummary.mutationName === '标准（无变异）' &&
+    Array.isArray(rSummary.stagePacts) && Array.isArray(rSummary.pactNames),
+    'result summary exposes mutation and stage pact names');
+
+assert(/id="mutationCards"/.test(htmlSrc2) && /id="stagePactWrap"/.test(htmlSrc2) &&
+    /id="stagePactCards"/.test(htmlSrc2) && /id="relicPanel"/.test(htmlSrc2) &&
+    /src\/config\.js\?v=54/.test(htmlSrc2) && /src\/engine\.js\?v=54/.test(htmlSrc2) &&
+    /src\/ui\.js\?v=54/.test(htmlSrc2),
+    'v=54 menu mutation, stage pact and relic choice DOM wired');
+assert(/buildMutationCards/.test(uiSrc) && /renderStagePactPanel/.test(uiSrc) &&
+    /chooseStagePact/.test(uiSrc) && /mutationName/.test(uiSrc) && /pactNames/.test(uiSrc) &&
+    /g\.pactSelected/.test(uiSrc),
+    'UI wires mutation selector, stage pact choice and settlement/share display');
+assert(/createRng\(SR\.hashSeed\(seed \+ '\|mutation'\)\)/.test(uiSrc) &&
+    /Game\.isValidSnapshot = function \(data\) \{[\s\S]*data\.version === 1/.test(engineSrc) &&
+    /this\.contract = false;[\s\S]*this\.stagePacts = \[\];/.test(engineSrc),
+    'derived mutation RNG, v1 snapshot migration and pact/contract naming separation in place');
+
+console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites / reaction-combo / boss-telegraph / dash-phasing / cursed-chest / pause-snapshot / sticker-monster-art / meta-codex-achievements / daily-seed / share-card / platform-adapter / spatial-hash / viewport-culling / ambient-halo / feedback-throttle / visibility-pause / room-cache / zero-alloc-targets / hud-dirty-check / fx-cap / projectile-cull / rule-relics / stage-pacts / mutations / snapshot-v2');

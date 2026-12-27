@@ -7,7 +7,7 @@ window.SR = window.SR || {};
     const META_KEY = 'sr_starlight_corridor_meta';
     const META_VERSION = 1;
 
-    // 15 个零数值奖励成就：只记录解锁状态，不提供任何属性、掉落或解锁内容
+    // 17 个零数值奖励成就：只记录解锁状态，不提供任何属性、掉落或解锁内容
     const ACHIEVEMENTS = [
         { id: 'first_blood', name: '首杀首领', desc: '击败任意一名首领' },
         { id: 'three_bosses', name: '星辉通关', desc: '击败 3 名首领并走出回廊' },
@@ -24,6 +24,8 @@ window.SR = window.SR || {};
         { id: 'curse_survivor', name: '诅咒生还者', desc: '开启诅咒宝箱的单局击败首领' },
         { id: 'inspiration', name: '百卡构筑', desc: '单局累计选取 30 张属性卡' },
         { id: 'daily_challenge', name: '每日星辉', desc: '使用每日种子完成一局' },
+        { id: 'rule_relic', name: '规则改写者', desc: '首次装备一件带 effect 的规则型遗物' },
+        { id: 'three_pacts', name: '星轨赌徒', desc: '单局集齐 3 条星轨赌约' },
     ];
 
     const CODEX_CATEGORIES = [

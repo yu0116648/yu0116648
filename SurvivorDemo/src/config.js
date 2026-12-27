@@ -309,6 +309,23 @@ window.SR = window.SR || {};
                 { id: 'life_crystal', name: '生命结晶', icon: '♥', desc: '最大生命 +25 并回复', hpAdd: 25 },
                 { id: 'hourglass', name: '疾速沙漏', icon: '⌛', desc: '攻击间隔 -10%', stat: 'attackIntervalMult', mult: 0.90 },
                 { id: 'sun_emblem', name: '日轮徽章', icon: '☀', desc: '基础伤害 +15%', stat: 'baseDamage', mult: 1.15 },
+                // 以下 8 件为规则型遗物：由 effect 字段在 engine.js openRelic 分发，不借用 stat 字段污染属性卡面板
+                { id: 'prism_lens', name: '弹射棱镜', icon: '◇', effect: 'prism_lens',
+                    desc: '弹幕命中后弹向 120px 内另一敌人 1 次' },
+                { id: 'ember_core', name: '余烬核心', icon: '✹', effect: 'ember_core',
+                    desc: '击杀敌人原地留 1 秒火格，附带灼烧' },
+                { id: 'dash_echo', name: '闪避残影', icon: '✧', effect: 'dash_echo',
+                    desc: '闪避路径留下 3 枚星屑，0.4 秒后爆炸' },
+                { id: 'blood_pact', name: '血契', icon: '♥', effect: 'blood_pact',
+                    desc: '最大生命 -20%，吸血比例 +8%（仍受 20% 比例与累计额度双上限约束）' },
+                { id: 'combo_resonance', name: '连击共鸣', icon: '♪', effect: 'combo_resonance',
+                    desc: '反应连击每 +1 全伤害 +3%，上限 +30%' },
+                { id: 'curse_ward', name: '诅咒免疫', icon: '◈', effect: 'curse_ward',
+                    desc: '诅咒宝箱怪潮加成 +30%→+10%，开箱额外给 2 件遗物二选一' },
+                { id: 'xp_convert', name: '拾取转化', icon: '✦', effect: 'xp_convert',
+                    desc: '每拾取 10 个经验球，下一次攻击必暴击' },
+                { id: 'low_hp_fury', name: '残血狂暴', icon: '⚡', effect: 'low_hp_fury',
+                    desc: 'HP < 35% 时攻速 +35%、受击伤害 +20%' },
             ],
             scrolls: [
                 { id: 'fury', name: '狂怒卷轴', icon: '📜', desc: '25 秒内伤害 +35%', duration: 25, damageMult: 1.35 },
@@ -316,6 +333,34 @@ window.SR = window.SR || {};
                 { id: 'barrier', name: '守护卷轴', icon: '📜', desc: '25 秒内减伤 30%', duration: 25, drAdd: 0.30 },
             ],
         },
+
+        // 关间「星轨赌约」：击败第 1、2 关 Boss 后从 4 条中按主 rng 抽 2 条二选一
+        stagePacts: [
+            { id: 'greedy_orbit', name: '贪婪星轨', icon: '◉',
+                desc: '怪潮目标数 +20%，经验与掉落 +30%',
+                benefit: '怪潮目标 +20% · 经验与掉落 +30%', cost: '敌人更密集' },
+            { id: 'fragile_ward', name: '脆弱之盾', icon: '◇',
+                desc: '最大生命 -15%，闪避 CD -1.2 秒',
+                benefit: '闪避冷却 -1.2s', cost: '最大生命 -15%' },
+            { id: 'overload_element', name: '超载元素', icon: '✹',
+                desc: '反应伤害 +50%，连击窗口 -1 秒',
+                benefit: '反应伤害 +50%', cost: '连击窗口 -1s' },
+            { id: 'minimalism', name: '极简主义', icon: '▣',
+                desc: '属性卡只出白/蓝，但每次升级多 1 张可选',
+                benefit: '每次升级 4 张可选', cost: '属性卡仅白 / 蓝品质' },
+        ],
+
+        // 开局全局变异规则：标准模式为 null，每日种子强制标准模式
+        mutations: [
+            { id: 'flame_age', name: '烈焰时代', icon: '♨',
+                desc: '火焰与灼烧伤害 +60%，但玩家每秒受 1 点灼烧' },
+            { id: 'swarm_surge', name: '怪潮涌动', icon: '✹',
+                desc: '刷怪速率 +35%，经验获取 +35%' },
+            { id: 'bullet_hell', name: '弹幕地狱', icon: '✧',
+                desc: '敌方弹速 +25%，玩家闪避 CD -1.5 秒' },
+            { id: 'element_boon', name: '元素丰饶', icon: '✦',
+                desc: '3 级直接给 2 个元素，但 Boss 血量 +25%' },
+        ],
 
         // 任务取代随机事件，完成后额外一次卡牌选择
         quests: [

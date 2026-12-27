@@ -865,3 +865,51 @@ kbd {
     .result-footer .seed-row { width: 100%; justify-content: center; }
     .result-footer .btn { font-size: 12px; padding: 8px 12px; }
 }
+
+/* ---------- 第五批：开局变异 / 关间星轨赌约 / 诅咒免疫遗物二选一 ---------- */
+.mutation-grid {
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px;
+}
+.mutation-card {
+    --accent: #b6a6f5;
+    min-width: 0; text-align: left; cursor: pointer;
+    background: #fff; border: 2px solid var(--border); border-radius: 12px;
+    padding: 8px 9px; color: var(--ink);
+    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.mutation-card:hover { transform: translateY(-2px); }
+.mutation-card.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.18);
+    background: linear-gradient(180deg, #fff, #faf7ff);
+}
+.mutation-head { display: flex; align-items: center; gap: 5px; font-weight: 900; font-size: 12px; }
+.mutation-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mutation-card small { display: block; margin-top: 4px; font-size: 10px; line-height: 1.4; color: var(--ink-soft); }
+.mutation-locked { opacity: 0.55; }
+
+.choice-cards.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pact-wrap {
+    margin: 4px 0 12px; padding: 12px;
+    border: 2px dashed #b6a6f5; border-radius: 14px; background: rgba(245, 240, 255, 0.72);
+}
+.pact-head { font-size: 14px; font-weight: 900; color: #6c4dd6; margin-bottom: 10px; }
+.pact-head small { font-size: 11px; font-weight: 700; color: var(--ink-soft); margin-left: 6px; }
+.pact-card.selected {
+    box-shadow: 0 0 0 3px rgba(107, 75, 196, 0.24), 0 12px 26px rgba(90, 72, 150, 0.2);
+    border-color: #6c4dd6;
+}
+.pact-card .pact-line { font-size: 11px; font-weight: 800; margin-top: 5px; line-height: 1.45; }
+.pact-card .pact-good { color: #2e9e6b; }
+.pact-card .pact-bad { color: #c94b75; }
+.btn:disabled { opacity: 0.48; cursor: not-allowed; transform: none; }
+
+@media (max-width: 900px) {
+    .mutation-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+    .mutation-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .choice-cards.two { grid-template-columns: minmax(0, 1fr); }
+    .pact-wrap { padding: 8px; }
+    .pact-head small { display: block; margin-left: 0; }
+}
