@@ -692,10 +692,10 @@ kbd {
 .mobile-ui.pseudo-fullscreen #game { position: fixed; inset: 0; z-index: 40; padding: 0; }
 /* 软件横屏：整个游戏界面顺时针旋转 90° 并铺满竖屏握持时的可视区域 */
 .mobile-ui.landscape-mode #game {
-    position: fixed; left: 0; top: 0;
+    position: fixed; left: 50%; top: 50%;
     width: 100vh; height: 100vw;
-    transform-origin: 0 0;
-    transform: translateX(100vw) rotate(90deg);
+    transform-origin: center center;
+    transform: translate(-50%, -50%) rotate(90deg);
     z-index: 40; padding: 0;
 }
 .mobile-ui.pseudo-fullscreen .game-layout,

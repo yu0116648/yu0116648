@@ -29,6 +29,7 @@ window.SR = window.SR || {};
             this.mobileUI = this.detectMobileUI();
             this.pseudoFullscreen = false;
             this.landscapeMode = false;
+            this.landscapeRequested = false;
             if (this.mobileUI) document.body.classList.add('mobile-ui');
             this.panelOpen = !this.mobileUI;
             this.buildMenu();
@@ -45,8 +46,10 @@ window.SR = window.SR || {};
         detectMobileUI() {
             if (/[?&]mobile=1/.test(window.location.search)) return true;
             const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-            const ua = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent || '');
-            return coarse || ua;
+            const touch = (navigator.maxTouchPoints || 0) > 0;
+            const ua = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|MicroMessenger|QQ\/|UCBrowser/i
+                .test(navigator.userAgent || '');
+            return coarse || ua || (touch && window.innerWidth <= 1024);
         }
 
         syncViewport() {
@@ -70,13 +73,14 @@ window.SR = window.SR || {};
             if (fsBtn) fsBtn.textContent = full ? '⤢ 退出横屏' : '↻ 横屏';
         }
 
-        /* 一键切换横屏：原生全屏 + 锁定横屏优先，不支持时软件旋转为横屏视图 */
+        /* 一键切换横屏：原生全屏 + 锁定横屏优先，静默失败或不支持时软件旋转为横屏视图 */
         toggleFullscreen() {
             const active = document.fullscreenElement || this.pseudoFullscreen || this.landscapeMode;
             if (active) {
                 this.exitFullscreen();
                 return;
             }
+            this.landscapeRequested = true;
             const el = document.documentElement;
             const req = el.requestFullscreen || el.webkitRequestFullscreen;
             if (req) {
@@ -86,12 +90,23 @@ window.SR = window.SR || {};
                         p.then(() => {
                             this.lockLandscape();
                             this.syncViewport();
-                        }).catch(() => this.fallbackLandscape());
+                        }).catch(() => {
+                            if (this.landscapeRequested) this.fallbackLandscape();
+                        });
                     } else {
                         this.lockLandscape();
                         this.syncViewport();
                     }
-                } catch (_) { this.fallbackLandscape(); }
+                } catch (_) {
+                    if (this.landscapeRequested) this.fallbackLandscape();
+                }
+                // 部分手机 WebView 的 requestFullscreen 会静默忽略，超时后强制回退
+                setTimeout(() => {
+                    if (this.landscapeRequested && !document.fullscreenElement &&
+                        !this.pseudoFullscreen && !this.landscapeMode) {
+                        this.fallbackLandscape();
+                    }
+                }, 400);
             } else {
                 this.fallbackLandscape();
             }
@@ -117,11 +132,13 @@ window.SR = window.SR || {};
 
         /* 原生全屏不可用：已是横屏就铺满，仍是竖屏则把整个游戏画面旋转 90° 模拟横屏 */
         fallbackLandscape() {
+            this.landscapeRequested = false;
             if (window.innerWidth > window.innerHeight) this.enablePseudoFullscreen();
             else this.enableLandscapeMode();
         }
 
         enablePseudoFullscreen() {
+            this.landscapeRequested = false;
             this.pseudoFullscreen = true;
             this.landscapeMode = false;
             document.body.classList.add('pseudo-fullscreen');
@@ -130,15 +147,17 @@ window.SR = window.SR || {};
         }
 
         enableLandscapeMode() {
+            this.landscapeRequested = false;
             this.landscapeMode = true;
             this.pseudoFullscreen = false;
             document.body.classList.add('landscape-mode');
             document.body.classList.remove('pseudo-fullscreen');
             this.syncViewport();
-            if (this.game) this.game.setBanner('已切换横屏视图 · 旋转手机可启用原生横屏', 2.2);
+            if (this.game) this.game.setBanner('已切换横屏视图 · 横持手机可启用系统横屏', 4.0);
         }
 
         exitFullscreen() {
+            this.landscapeRequested = false;
             this.landscapeMode = false;
             this.pseudoFullscreen = false;
             document.body.classList.remove('landscape-mode', 'pseudo-fullscreen');
