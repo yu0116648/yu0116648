@@ -880,7 +880,7 @@ assert(C.ROOM_TYPES && Object.keys(C.ROOM_TYPES).length === 3 &&
     /SR\.Platform && SR\.Platform\.clearSnapshot/.test(engineSrc),
     'engine records codex from config ids and uses platform for snapshots');
 const htmlSrc2 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-assert(/src\/meta\.js\?v=49/.test(htmlSrc2) && /src\/platform\.js\?v=49/.test(htmlSrc2) &&
+assert(/src\/meta\.js\?v=50/.test(htmlSrc2) && /src\/platform\.js\?v=50/.test(htmlSrc2) &&
     /id="metaBtn"/.test(htmlSrc2) && /id="dailySeedBtn"/.test(htmlSrc2) &&
     /id="copyResultBtn"/.test(htmlSrc2) && /id="shareCardBtn"/.test(htmlSrc2) &&
     /id="shareModal"/.test(htmlSrc2),

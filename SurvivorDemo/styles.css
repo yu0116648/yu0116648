@@ -757,8 +757,9 @@ kbd {
 .mobile-ui.landscape-mode #landscapeExitBtn,
 .mobile-ui.pseudo-fullscreen #landscapeExitBtn {
     display: inline-flex; position: fixed; z-index: 100;
-    top: max(8px, env(safe-area-inset-top));
-    right: max(8px, env(safe-area-inset-right));
+    /* 下移避开微信 / QQ 顶部栏，放左侧避开旋转后的右侧 HUD */
+    top: calc(max(8px, env(safe-area-inset-top)) + 50px);
+    left: max(8px, env(safe-area-inset-left));
     box-shadow: 0 4px 14px rgba(60, 40, 110, 0.28);
 }
 .mobile-ui.is-fullscreen .stat-panel,

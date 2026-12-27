@@ -113,5 +113,5 @@ QTest 覆盖：同种子确定性、不同种子差异性、边界恒墙、单�
 4. **战斗反馈节流**：`sfxReactionCd=0.08` 秒在 `updateEffects` 递减，范围连锁反应只播一次 `SR.SFX.reaction(pitch)`；`reactionComboCd=0.18` 秒（`Game.REACTION_COMBO_CD`）全局限制连击计数，防一次群体过载同帧灌水，反应伤害、连击窗口与每次飘字不变。
 5. **切后台自动暂停**：`ui.js` 监听 `document.visibilitychange`，`document.hidden` 且 `game.phase==='playing'` 且未暂停时复用现有 `paused` 与 `syncPanels()` 暂停，并调用 `clearInput()`；回到页面需玩家手动继续，不新增暂停状态。
 6. **轻量顺手项**：`forEachTarget(fn)` 替代 `allTargets()` 的 `concat` 分配并支持回调返回 `false` 提前退出；`syncHUD` 对 `hudBuildTags.innerHTML` 做字符串脏检查，`main.js` 保留 `hudAccumulator` 且暂停时跳过 HUD 刷新；`addFx()` 限制 `fx` 数组上限 180（超出移除最旧）；`updateProjectiles` 对飞出 2400×1600 房间边界的弹幕直接置 `life=0`（回旋镖返回玩家除外）。
-7. **版本号**：`index.html` 全部静态资源统一 `?v=48`，`tools/smoke.js` 新增 9h 段断言覆盖以上全部条目。
+7. **版本号**：`index.html` 全部静态资源统一 `?v=50`（含手机横屏无条件软件旋转回退修复），`tools/smoke.js` 新增 9h 段断言覆盖以上全部条目。
 
