@@ -291,6 +291,14 @@ kbd {
 }
 .tag-chip.el { background: #fff1d9; color: #a86a00; }
 .tag-chip.fusion { background: #ffe6ee; color: #c94b75; }
+.terrain-hud {
+    font-size: 10px; font-weight: 700; color: #2f6f9e;
+    background: linear-gradient(90deg, #e4f6ff, #eef2ff);
+    border: 1px solid #b8dcf4; border-radius: 7px;
+    padding: 3px 8px; margin: 2px 0 6px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mobile-ui.hud-collapsed .terrain-hud { opacity: 0; }
 .build-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
 .arena-wrap {

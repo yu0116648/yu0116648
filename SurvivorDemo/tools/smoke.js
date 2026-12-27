@@ -895,7 +895,7 @@ assert(C.ROOM_TYPES && Object.keys(C.ROOM_TYPES).length === 3 &&
     /SR\.Platform && SR\.Platform\.clearSnapshot/.test(engineSrc),
     'engine records codex from config ids and uses platform for snapshots');
 const htmlSrc2 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-assert(/src\/meta\.js\?v=56/.test(htmlSrc2) && /src\/platform\.js\?v=56/.test(htmlSrc2) &&
+assert(/src\/meta\.js\?v=57/.test(htmlSrc2) && /src\/platform\.js\?v=57/.test(htmlSrc2) &&
     /id="metaBtn"/.test(htmlSrc2) && /id="dailySeedBtn"/.test(htmlSrc2) &&
     /id="copyResultBtn"/.test(htmlSrc2) && /id="shareCardBtn"/.test(htmlSrc2) &&
     /id="shareModal"/.test(htmlSrc2),
@@ -1313,8 +1313,8 @@ assert(rSummary.mutation === null && rSummary.mutationName === '标准（无变�
 
 assert(/id="mutationCards"/.test(htmlSrc2) && /id="stagePactWrap"/.test(htmlSrc2) &&
     /id="stagePactCards"/.test(htmlSrc2) && /id="relicPanel"/.test(htmlSrc2) &&
-    /src\/config\.js\?v=56/.test(htmlSrc2) && /src\/engine\.js\?v=56/.test(htmlSrc2) &&
-    /src\/ui\.js\?v=56/.test(htmlSrc2),
+    /src\/config\.js\?v=57/.test(htmlSrc2) && /src\/engine\.js\?v=57/.test(htmlSrc2) &&
+    /src\/ui\.js\?v=57/.test(htmlSrc2),
     'v=54 menu mutation, stage pact and relic choice DOM wired');
 assert(/buildMutationCards/.test(uiSrc) && /renderStagePactPanel/.test(uiSrc) &&
     /chooseStagePact/.test(uiSrc) && /mutationName/.test(uiSrc) && /pactNames/.test(uiSrc) &&
@@ -1413,4 +1413,146 @@ for (const charId of ['ludwig', 'sun_mage']) {
     }
 }
 
-console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites / reaction-combo / boss-telegraph / dash-phasing / cursed-chest / pause-snapshot / sticker-monster-art / meta-codex-achievements / daily-seed / share-card / platform-adapter / spatial-hash / viewport-culling / ambient-halo / feedback-throttle / visibility-pause / room-cache / zero-alloc-targets / hud-dirty-check / fx-cap / projectile-cull / rule-relics / stage-pacts / mutations / snapshot-v2 / card-inc-fix / orb-rock-collision / melee-no-whiff');
+// 9l. 每角色三种攻击形态（远程 / 近战 / 法术范围）与地形机制
+assert(C.attackFormOrder.join(',') === 'ranged,melee,spell' &&
+    C.attackForms.ranged && C.attackForms.melee && C.attackForms.spell,
+    'three attack form categories configured');
+for (const ch of C.characters) {
+    const kit = C.characterKits[ch.id];
+    assert(kit && C.attackFormOrder.every(function (m) {
+        const w = C.weapons[kit[m]];
+        return w && w.category === m;
+    }), 'character ' + ch.id + ' has ranged, melee and spell forms');
+}
+for (const wid of ['star_blade', 'star_nova', 'sword_wave', 'earth_shock',
+    'solar_saber', 'sun_flare', 'moon_sickle', 'lunar_tide']) {
+    assert(!!C.weapons[wid], 'new form weapon ' + wid + ' defined');
+}
+assert(C.terrain && C.terrain.types.river && C.terrain.themes.hall &&
+    C.dungeon.mapOrder.every(function (m) { return !!C.terrain.themes[m]; }),
+    'terrain types and all five map themes configured');
+
+for (const ch of C.characters) {
+    const kit = C.characterKits[ch.id];
+    const fg = new SR.Game({ seed: 'forms-' + ch.id, characterId: ch.id,
+        themeId: 'hall', attackMode: ch.attackType, attackForm: kit[ch.attackType] });
+    assert(fg.attackForm === kit[ch.attackType], 'initial form uses character kit');
+    const visited = [];
+    for (let i = 0; i < 3; ++i) {
+        assert(fg.cycleAttackMode() === true, 'F cycle succeeds');
+        visited.push(fg.attackMode);
+        assert(fg.attackForm === kit[fg.attackMode] &&
+            C.weapons[fg.weaponForMode()].category === fg.attackMode,
+            'form ' + fg.attackMode + ' maps to character-specific weapon');
+    }
+    assert(new Set(visited).size === 3, 'F cycle visits all three forms for ' + ch.id);
+}
+
+for (const ch of C.characters) {
+    const kit = C.characterKits[ch.id];
+    for (const mode of C.attackFormOrder) {
+        const dg = new SR.Game({ seed: 'form-hit-' + ch.id + '-' + mode,
+            characterId: ch.id, themeId: 'hall', attackMode: mode, attackForm: kit[mode] });
+        dg.obstacles = []; dg.terrain = [];
+        dg.player.x = 1200; dg.player.y = 800;
+        const target = dg.spawnEnemy('slime', { x: 1260, y: 800 });
+        target.speed = 0; target.attackTimer = 99;
+        const hp0 = target.hp;
+        dg.attackTimer = 0;
+        dg.updateAutoAttack(0.016);
+        for (let i = 0; i < 45; ++i) dg.update(1 / 60);
+        assert(dg.statsRuntime.damageDealt > 0 && target.hp < hp0,
+            ch.id + ' ' + mode + ' form actually damages target');
+    }
+}
+
+C.dungeon.mapOrder.forEach(function (key) {
+    const g = new SR.Game({ seed: 'terrain-check', characterId: 'reginald', themeId: key });
+    const river = g.terrain.find(function (p) { return p.kind === 'river'; });
+    assert(!!river && river.type === C.terrain.themes[key].river,
+        key + ' generates themed river');
+    assert(g.terrainAt(river.points[4].x, river.points[4].y) === river,
+        key + ' terrainAt detects river');
+    const altar = g.terrain.find(function (p) { return p.type === 'altar'; });
+    assert(!!altar && g.terrainAt(altar.x, altar.y) === altar,
+        key + ' generates star altar');
+    const same = new SR.Game({ seed: 'terrain-check', characterId: 'reginald', themeId: key });
+    assert(JSON.stringify(g.terrain) === JSON.stringify(same.terrain),
+        key + ' terrain is deterministic without consuming main rng');
+});
+
+const flowG = new SR.Game({ seed: 'flow-test', characterId: 'reginald', themeId: 'hall' });
+const fRiver = flowG.terrain.find(function (p) { return p.kind === 'river'; });
+flowG.obstacles = [];
+flowG.player.x = fRiver.points[6].x;
+flowG.player.y = fRiver.points[6].y;
+const flowX0 = flowG.player.x;
+const flowY0 = flowG.player.y;
+for (let i = 0; i < 10; ++i) flowG.updatePlayer(1 / 60);
+assert(Math.hypot(flowG.player.x - flowX0, flowG.player.y - flowY0) > 2,
+    'river flow pushes idle player');
+
+const conduct = new SR.Game({ seed: 'conduct', characterId: 'reginald', themeId: 'hall' });
+conduct.elements = ['lightning']; conduct.obstacles = [];
+const cRiver = conduct.terrain.find(function (p) { return p.kind === 'river'; });
+conduct.terrain = [cRiver];
+conduct.player.x = cRiver.points[6].x; conduct.player.y = cRiver.points[6].y;
+const ce = conduct.spawnEnemy('slime', { x: conduct.player.x + 50, y: conduct.player.y });
+ce.speed = 0; ce.attackTimer = 99;
+const dry = new SR.Game({ seed: 'conduct', characterId: 'reginald', themeId: 'hall' });
+dry.elements = ['lightning']; dry.obstacles = []; dry.terrain = [];
+dry.player.x = conduct.player.x; dry.player.y = conduct.player.y;
+const de = dry.spawnEnemy('slime', { x: dry.player.x + 50, y: dry.player.y });
+de.speed = 0; de.attackTimer = 99;
+conduct.damageEnemy(ce, 20, '测试', 'lightning', false);
+dry.damageEnemy(de, 20, '测试', 'lightning', false);
+assert((20 - ce.hp) > (20 - de.hp) * 1.4, 'conductive river boosts lightning damage');
+
+const altarG = new SR.Game({ seed: 'altar-test', characterId: 'reginald', themeId: 'hall' });
+altarG.obstacles = [];
+altarG.terrain = [{ kind: 'zone', shape: 'circle', type: 'altar', x: 1200, y: 800, r: 95 }];
+altarG.player.x = 1200; altarG.player.y = 800;
+assert(Math.abs(altarG.attackInterval() -
+    C.player.attackInterval * C.terrain.types.altar.attackIntervalMult) < 1e-6,
+    'star altar boosts attack speed');
+
+const lavaG = new SR.Game({ seed: 'lava-test', characterId: 'reginald', themeId: 'forge' });
+lavaG.obstacles = [];
+lavaG.terrain = [{ kind: 'zone', shape: 'circle', type: 'lava_river', x: 1200, y: 800, r: 120 }];
+lavaG.player.x = 1200; lavaG.player.y = 800; lavaG.player.invuln = 0;
+const le = lavaG.spawnEnemy('slime', { x: 1230, y: 800 });
+le.speed = 0; le.attackTimer = 99;
+const lavaHpP = lavaG.player.hp;
+const lavaHpE = le.hp;
+for (let i = 0; i < 40; ++i) lavaG.updateTerrain(1 / 60);
+assert(lavaG.player.hp < lavaHpP && le.hp < lavaHpE,
+    'lava river damages both player and enemies');
+
+const iceG = new SR.Game({ seed: 'ice-test', characterId: 'reginald', themeId: 'frost' });
+iceG.obstacles = [];
+iceG.terrain = [{ kind: 'zone', shape: 'rect', type: 'ice', x: 1000, y: 700, w: 500, h: 300 }];
+iceG.player.x = 1100; iceG.player.y = 800;
+iceG.input.right = true;
+for (let i = 0; i < 10; ++i) iceG.updatePlayer(1 / 60);
+iceG.input.right = false;
+const slideX0 = iceG.player.x;
+for (let i = 0; i < 10; ++i) iceG.updatePlayer(1 / 60);
+assert(iceG.player.x > slideX0 + 2, 'ice surface preserves slide inertia');
+
+const tsG = new SR.Game({ seed: 'terrain-snap', characterId: 'ludwig', themeId: 'forge' });
+SR.Game.saveSnapshot(tsG);
+const tsData = SR.Game.loadSnapshot();
+const tsRestored = new SR.Game({ seed: tsData.seedText,
+    characterId: tsData.characterId, themeId: tsData.themeId });
+assert(tsRestored.restore(tsData) &&
+    JSON.stringify(tsRestored.terrain) === JSON.stringify(tsG.terrain),
+    'terrain restored deterministically from snapshot');
+
+const htmlSrc3 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const uiSrc3 = fs.readFileSync(path.join(src, 'ui.js'), 'utf8');
+const rendererSrc3 = fs.readFileSync(path.join(src, 'renderer.js'), 'utf8');
+assert(/id="terrainHud"/.test(htmlSrc3) && /src\/config\.js\?v=57/.test(htmlSrc3) &&
+    /cycleAttackMode\(\)/.test(uiSrc3) && /drawTerrain\(ctx, game\)/.test(rendererSrc3),
+    'terrain HUD, F cycling and terrain rendering wired');
+
+console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites / reaction-combo / boss-telegraph / dash-phasing / cursed-chest / pause-snapshot / sticker-monster-art / meta-codex-achievements / daily-seed / share-card / platform-adapter / spatial-hash / viewport-culling / ambient-halo / feedback-throttle / visibility-pause / room-cache / zero-alloc-targets / hud-dirty-check / fx-cap / projectile-cull / rule-relics / stage-pacts / mutations / snapshot-v2 / card-inc-fix / orb-rock-collision / melee-no-whiff / forms-and-terrain');

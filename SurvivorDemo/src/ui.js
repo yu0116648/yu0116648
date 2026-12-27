@@ -244,20 +244,20 @@ window.SR = window.SR || {};
 
             const modeWrap = $('modeCards');
             modeWrap.innerHTML = '';
-            [
-                { id: 'ranged', name: '远程法术', icon: '✧', desc: '自动释放法术追踪 / 穿透 / 爆发' },
-                { id: 'melee', name: '近战武器', icon: '⚔', desc: '自动挥砍与旋转，贴身高压输出' },
-            ].forEach((m) => {
+            const kit = C.characterKits[this.selectedChar] || {};
+            C.attackFormOrder.forEach((id) => {
+                const form = C.attackForms[id];
+                const w = C.weapons[kit[id]];
                 const btn = document.createElement('button');
-                btn.className = 'pick-card' + (m.id === this.selectedMode ? ' selected' : '');
-                btn.style.setProperty('--accent', m.id === 'ranged' ? '#7bdff2' : '#ff8fab');
+                btn.className = 'pick-card' + (id === this.selectedMode ? ' selected' : '');
+                btn.style.setProperty('--accent', form.color);
                 btn.innerHTML =
-                    '<div class="pick-head"><div class="pick-icon">' + m.icon + '</div>' +
-                    '<div><div class="pick-name">' + m.name + '</div>' +
-                    '<div class="pick-title">' + (m.id === 'ranged' ? '法术' : '常规武器') + '</div></div></div>' +
-                    '<p class="pick-desc">' + m.desc + '</p>';
+                    '<div class="pick-head"><div class="pick-icon">' + (w ? w.icon : form.icon) + '</div>' +
+                    '<div><div class="pick-name">' + form.name + '</div>' +
+                    '<div class="pick-title">' + (w ? w.name : '') + '</div></div></div>' +
+                    '<p class="pick-desc">' + (w ? w.desc : form.desc) + '（F 可随时切换三形态）</p>';
                 btn.addEventListener('click', () => {
-                    this.selectedMode = m.id;
+                    this.selectedMode = id;
                     this.buildMenu();
                 });
                 modeWrap.appendChild(btn);
@@ -276,7 +276,9 @@ window.SR = window.SR || {};
                     '<div><div class="pick-name">' + (idx + 1) + '. ' + th.name + '</div>' +
                     '<div class="pick-title">难度 ×' + th.difficulty.toFixed(2) + '</div></div></div>' +
                     '<p class="pick-desc">' + th.desc + '</p>' +
-                    '<div class="pick-title" style="margin-top:6px">' + th.feature + '</div>';
+                    '<div class="pick-title" style="margin-top:6px">' + th.feature + '</div>' +
+                    '<div class="pick-title" style="margin-top:4px;color:' + th.accent + '">' +
+                    ((C.terrain.themes[key] || {}).desc || '') + '</div>';
                 btn.addEventListener('click', () => {
                     this.selectedTheme = key;
                     this.buildMenu();
@@ -582,11 +584,13 @@ window.SR = window.SR || {};
             });
         }
 
-        startGame(seed, characterId, themeId, mode) {
+        startGame(seed, characterId, themeId, mode, form) {
             SR.Platform && SR.Platform.clearSnapshot();
             this.selectedChar = characterId;
             this.selectedTheme = themeId;
             this.selectedMode = mode || C.characters.find(function (c) { return c.id === characterId; }).attackType;
+            const kit = C.characterKits[characterId] || {};
+            const attackForm = form || kit[this.selectedMode] || null;
             $('seedInput').value = seed;
             // 每日种子强制标准模式；随机变异用独立派生 RNG，严禁消耗主 rng
             let mutation = null;
@@ -598,7 +602,7 @@ window.SR = window.SR || {};
             }
             this.game = new SR.Game({
                 seed: seed, characterId: characterId, themeId: themeId,
-                attackMode: this.selectedMode, mutation: mutation,
+                attackMode: this.selectedMode, attackForm: attackForm, mutation: mutation,
             }, (g) => this.onGamePhase(g));
             this.lastPhase = '';
             this.showScreen('game');
@@ -719,7 +723,7 @@ window.SR = window.SR || {};
                     return;
                 }
                 if (code === 'KeyF' || key === 'f') {
-                    if (g.phase === 'playing') g.toggleAttackMode();
+                    if (g.phase === 'playing') g.cycleAttackMode();
                     return;
                 }
                 const digit = /^Digit([1-4])$/.exec(code) || /^Numpad([1-4])$/.exec(code);
@@ -810,7 +814,7 @@ window.SR = window.SR || {};
             });
             $('panelBtn').addEventListener('click', () => this.togglePanel());
             $('closePanelBtn').addEventListener('click', () => this.togglePanel());
-            $('modeBtn').addEventListener('click', () => this.game && this.game.toggleAttackMode());
+            $('modeBtn').addEventListener('click', () => this.game && this.game.cycleAttackMode());
             $('autoBtn').addEventListener('click', () => {
                 if (this.game && this.game.attackMode === 'melee') this.game.toggleAutoAttack();
             });
@@ -922,7 +926,7 @@ window.SR = window.SR || {};
                 }
             });
             bind('touchModeBtn', () => {
-                if (this.game && this.game.phase === 'playing') this.game.toggleAttackMode();
+                if (this.game && this.game.phase === 'playing') this.game.cycleAttackMode();
             });
             bind('touchAutoBtn', () => {
                 if (this.game && this.game.phase === 'playing' && this.game.attackMode === 'melee') {
@@ -1533,8 +1537,11 @@ window.SR = window.SR || {};
             const weapon = C.weapons[g.weaponForMode()];
             $('hudWeapon').textContent = weapon.icon + ' ' + weapon.name + ' Lv.' + g.spellLevel;
             $('hudSeed').textContent = '#' + g.seedText;
+            const formDef = C.attackForms[g.attackMode] || C.attackForms.ranged;
+            const nextForm = C.attackForms[C.attackFormOrder[
+                (C.attackFormOrder.indexOf(g.attackMode) + 1) % C.attackFormOrder.length]];
             const tags = [];
-            tags.push('<span class="tag-chip">' + (g.attackMode === 'melee' ? '近战武器' : '远程法术') + '</span>');
+            tags.push('<span class="tag-chip">' + formDef.icon + ' ' + formDef.name + '</span>');
             for (const id of g.elements) {
                 const el = SR.ELEMENTS[id];
                 tags.push('<span class="tag-chip el"><i class="el-dot" style="background:' +
@@ -1561,7 +1568,7 @@ window.SR = window.SR || {};
                 this.lastBuildTagsHtml = tagsHtml;
                 $('hudBuildTags').innerHTML = tagsHtml;
             }
-            $('modeBtn').textContent = '切换 ' + (g.attackMode === 'melee' ? '远程 F' : '近战 F');
+            $('modeBtn').textContent = 'F 切 ' + nextForm.name;
             const autoBtn = $('autoBtn');
             if (g.attackMode === 'melee') {
                 autoBtn.classList.remove('hidden');
@@ -1575,7 +1582,26 @@ window.SR = window.SR || {};
                     tAuto.classList.toggle('off', !g.autoAttack);
                     tAuto.innerHTML = (g.autoAttack ? '🔁' : '✋') + '<small>自动</small>';
                 } else tAuto.classList.add('hidden');
-                $('touchModeBtn').innerHTML = (g.attackMode === 'melee' ? '✧' : '⚔') + '<small>切换</small>';
+                $('touchModeBtn').innerHTML = nextForm.icon + '<small>切换</small>';
+            }
+            const terrainHud = $('terrainHud');
+            if (terrainHud) {
+                const gDef = g.groundType ? C.terrain.types[g.groundType] : null;
+                if (gDef) {
+                    const tips = [];
+                    if (gDef.flow) tips.push(g.groundType === 'wind' ? '顺风推力' : '水流推力');
+                    if (gDef.conductive) tips.push('雷电导电 ×' + C.terrain.mechanics.riverLightningMult);
+                    if (gDef.slide) tips.push('冰面滑行');
+                    if (gDef.dps) tips.push(gDef.acid ? '腐蚀双方' : '灼烧双方');
+                    if (gDef.attackIntervalMult) tips.push('攻速 +' +
+                        Math.round((1 / gDef.attackIntervalMult - 1) * 100) + '% · 减伤 ' +
+                        Math.round((gDef.damageReduction || 0) * 100) + '%');
+                    terrainHud.textContent = gDef.icon + ' ' + gDef.name +
+                        (tips.length ? ' · ' + tips.join(' / ') : ' · 地形减速');
+                    terrainHud.classList.remove('hidden');
+                } else {
+                    terrainHud.classList.add('hidden');
+                }
             }
 
             const bossHud = $('bossHud');
@@ -1708,8 +1734,13 @@ window.SR = window.SR || {};
                 '<div class="calc-row"><span>吸血剩余额度</span><b>' + g.lifestealBudget.toFixed(1) + ' HP</b></div>' +
                 '<div class="calc-row"><span>回血上限</span><b>' +
                 Math.round(C.stats.regenCapRatio * 100) + '% 生命</b></div>' +
+                '<div class="calc-row"><span>当前攻击形态（F 切换）</span><b>' +
+                (C.attackForms[g.attackMode] || C.attackForms.ranged).name + ' · ' + w.name + '</b></div>' +
+                '<div class="calc-row"><span>地形法则</span><b>' +
+                (C.terrain.themes[g.theme.id] || {}).name + '</b></div>' +
                 '<div class="formula">常规 = (技能×0.75 + 基础×50%) × ' + C.stats.damageScale +
-                '<br>暴击 = 常规 × 暴击伤害倍率<br>吸血单次 ≤5%、全局累计 ≤20% 最大生命</div>';
+                '<br>暴击 = 常规 × 暴击伤害倍率<br>吸血单次 ≤5%、全局累计 ≤20% 最大生命<br>' +
+                ((C.terrain.themes[g.theme.id] || {}).desc || '') + '</div>';
 
             const elementBadges = g.elements.length
                 ? g.elements.map(function (id) {

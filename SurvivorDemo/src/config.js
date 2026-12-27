@@ -177,29 +177,86 @@ window.SR = window.SR || {};
         // 专属技能 / 武器（每级升级 +1 技能等级；20 级解锁单法术契约）
         weapons: {
             astral_orb: {
-                name: '星体法球', type: 'ranged', icon: '✦', color: '#a78bfa',
+                name: '星体法球', type: 'ranged', category: 'ranged', icon: '✦', color: '#a78bfa',
                 desc: '从敌人头顶召唤星体砸落，随等级增加星体数与爆炸威力',
             },
             arcane_greatsword: {
-                name: '奥术阔剑', type: 'melee', icon: '⚔', color: '#b8dcff',
+                name: '奥术阔剑', type: 'melee', category: 'melee', icon: '⚔', color: '#b8dcff',
                 desc: '旋转大剑横扫，每 3 次抖剑增伤 60%',
             },
             sun_pulse: {
-                name: '太阳脉冲', type: 'ranged', icon: '☀', color: '#ffbe4f',
+                name: '太阳脉冲', type: 'ranged', category: 'ranged', icon: '☀', color: '#ffbe4f',
                 desc: '近身环形光爆，范围短、瞬间爆发高',
             },
             crescent_boomerang: {
-                name: '新月回旋镖', type: 'ranged', icon: '☾', color: '#89d6ff',
+                name: '新月回旋镖', type: 'ranged', category: 'ranged', icon: '☾', color: '#89d6ff',
                 desc: '穿透并返回的月刃，往返两次命中',
             },
             arcane_bolt: {
-                name: '基础魔弹', type: 'ranged', icon: '✧', color: '#7bdff2',
+                name: '基础魔弹', type: 'ranged', category: 'ranged', icon: '✧', color: '#7bdff2',
                 desc: '通用法术：自动瞄准最近敌人发射魔弹',
             },
             iron_slash: {
-                name: '铁制长剑', type: 'melee', icon: '🗡', color: '#e6ecf8',
+                name: '铁制长剑', type: 'melee', category: 'melee', icon: '🗡', color: '#e6ecf8',
                 desc: '通用近战武器：前方扇形挥砍',
             },
+            // 每名角色的专属副形态：三类攻击方式齐全（远程 / 近战 / 法术范围）
+            star_blade: {
+                name: '星辉杖斩', type: 'melee', category: 'melee', icon: '✦', color: '#b57cff',
+                desc: '星辉法杖横扫，近身范围高于长剑', radiusFactor: 0.80, damageMult: 1.05,
+            },
+            star_nova: {
+                name: '星轨新星', type: 'spell', category: 'spell', icon: '✹', color: '#b57cff',
+                desc: '在目标处引爆星轨法阵，延迟追加二段星爆', spellRadius: 165, damageMult: 1.10,
+                doubleBlast: true,
+            },
+            sword_wave: {
+                name: '剑气斩波', type: 'ranged', category: 'ranged', icon: '≫', color: '#b8dcff',
+                desc: '挥出直线穿透剑气，贯穿整列怪物', projectileSpeed: 440, pierce: 4,
+                damageMult: 1.0,
+            },
+            earth_shock: {
+                name: '裂地重击', type: 'spell', category: 'spell', icon: '◈', color: '#ff9f7a',
+                desc: '以目标为中心震裂地面并向外扩散冲击波', spellRadius: 150, damageMult: 1.15,
+                shockwave: true,
+            },
+            solar_saber: {
+                name: '烈阳刃', type: 'melee', category: 'melee', icon: '☀', color: '#ffbe4f',
+                desc: '炽热弯刃扇形斩击，无元素时附加火焰', radiusFactor: 0.78, damageMult: 1.05,
+                bonusElement: 'fire',
+            },
+            sun_flare: {
+                name: '耀斑领域', type: 'spell', category: 'spell', icon: '❂', color: '#ff9f43',
+                desc: '大范围耀斑轰击，延迟追加一次二次引爆', spellRadius: 185, damageMult: 1.10,
+                doubleBlast: true,
+            },
+            moon_sickle: {
+                name: '银月弯镰', type: 'melee', category: 'melee', icon: '☾', color: '#89d6ff',
+                desc: '月牙镰刀回旋斩，无元素时附加冰霜', radiusFactor: 0.78, damageMult: 1.0,
+                bonusElement: 'ice',
+            },
+            lunar_tide: {
+                name: '月潮结界', type: 'spell', category: 'spell', icon: '◉', color: '#89d6ff',
+                desc: '展开月潮法阵造成范围伤害并减速敌人', spellRadius: 180, damageMult: 1.05,
+                slowArea: true,
+            },
+        },
+
+        // F 键循环的三类攻击方式与每名角色的专属武器组（顺序：远程 → 近战 → 法术范围）
+        attackFormOrder: ['ranged', 'melee', 'spell'],
+        attackForms: {
+            ranged: { id: 'ranged', name: '远程攻击', icon: '✧', color: '#7bdff2',
+                desc: '弹幕 / 追踪 / 穿透，中远距离持续输出' },
+            melee: { id: 'melee', name: '近战攻击', icon: '⚔', color: '#ff8fab',
+                desc: '贴身扇形挥砍，可关自动攻击改手动定向' },
+            spell: { id: 'spell', name: '法术范围', icon: '✹', color: '#b57cff',
+                desc: '在目标处展开大范围法术轰击，清群与联动地形' },
+        },
+        characterKits: {
+            reginald: { ranged: 'astral_orb', melee: 'star_blade', spell: 'star_nova' },
+            ludwig: { melee: 'arcane_greatsword', ranged: 'sword_wave', spell: 'earth_shock' },
+            sun_mage: { ranged: 'sun_pulse', melee: 'solar_saber', spell: 'sun_flare' },
+            moon_mage: { ranged: 'crescent_boomerang', melee: 'moon_sickle', spell: 'lunar_tide' },
         },
 
         contract: {
@@ -481,6 +538,44 @@ window.SR = window.SR || {};
                 { name: '斜列碎石', rects: [[0.35, 0.32, 0.05, 0.07], [0.47, 0.46, 0.05, 0.07], [0.59, 0.60, 0.05, 0.07]] },
                 { name: '双柱错岩', rects: [[0.46, 0.40, 0.06, 0.13], [0.55, 0.56, 0.05, 0.09]] },
             ],
+        },
+
+        // 地形元素与地形机制：河道 / 熔岩河 / 冰河 / 泥沼 / 风道 / 星辉祭坛 / 毒沼
+        terrain: {
+            types: {
+                river: { name: '清溪河道', icon: '≈', color: '#52bfff', edge: '#2d8fd8',
+                    speedMult: 0.86, flow: 70, conductive: true },
+                lava_river: { name: '熔岩河道', icon: '♨', color: '#ff7a45', edge: '#d94b2b',
+                    speedMult: 0.90, flow: 55, dps: 5, hot: true },
+                ice_river: { name: '霜晶冰河', icon: '❄', color: '#8be4ff', edge: '#4eb9e8',
+                    speedMult: 1.16, flow: 65, slide: true, chill: true },
+                wind: { name: '顺风风道', icon: '≫', color: '#d9f3ff', edge: '#8ec6e8',
+                    speedMult: 1.18, flow: 95 },
+                bog: { name: '泥沼浅滩', icon: '◌', color: '#a6cf7a', edge: '#6fa34f',
+                    speedMult: 0.62 },
+                ice: { name: '冰晶滑面', icon: '✧', color: '#b8efff', edge: '#6cc7ee',
+                    speedMult: 1.15, slide: true, chill: true },
+                altar: { name: '星辉祭坛', icon: '✦', color: '#ffd54f', edge: '#e0a52e',
+                    speedMult: 1.0, attackIntervalMult: 0.86, damageReduction: 0.10 },
+                toxic: { name: '腐蚀毒沼', icon: '◈', color: '#b57cff', edge: '#7e4ad4',
+                    speedMult: 0.76, dps: 3, acid: true },
+            },
+            // 每张地图一条主河道 / 裂谷，再配两类特色区域
+            themes: {
+                hall: { river: 'river', extras: ['wind', 'altar'], desc: '≈ 清溪河道顺流 · ≫ 风道加速 · ✦ 星辉祭坛' },
+                corridor: { river: 'river', extras: ['ice', 'altar'], desc: '≈ 暗渠水流 · ✧ 月光冰面滑行 · ✦ 星辉祭坛' },
+                forge: { river: 'lava_river', extras: ['wind', 'altar'], desc: '♨ 熔岩河道灼烧双方 · ≫ 热风风道 · ✦ 星辉祭坛' },
+                frost: { river: 'ice_river', extras: ['bog', 'altar'], desc: '❄ 冰河滑行 · ◌ 雪泥浅滩减速 · ✦ 星辉祭坛' },
+                sanctum: { river: 'river', extras: ['toxic', 'altar'], desc: '≈ 星辉河道导电 · ◈ 腐蚀毒沼 · ✦ 星辉祭坛' },
+            },
+            mechanics: {
+                riverLightningMult: 1.5,  // 导电河道内雷电伤害 ×1.5 并向附近敌人传导感电
+                conductRadius: 110,
+                conductDamageMult: 0.45,
+                iceSlideDecay: 3.2,       // 冰面滑行惯性衰减系数（越小越滑）
+                hazardTickInterval: 0.5,  // 熔岩 / 毒沼伤害结算周期
+                riverSpawnPadding: 95,
+            },
         },
 
         endless: {

@@ -81,6 +81,7 @@ window.SR = window.SR || {};
             ctx.translate(-camX, -camY);
 
             this.drawRoom(ctx, game);
+            this.drawTerrain(ctx, game);
             this.drawAmbient(ctx, game);
             this.drawZone(ctx, game);
             this.drawBossTelegraph(ctx, game);
@@ -184,6 +185,131 @@ window.SR = window.SR || {};
                 }
             }
             ctx.restore();
+        }
+
+        /* 地形层：河道水流 / 风道 / 祭坛 / 冰面 / 泥沼 / 熔岩 / 毒沼 */
+        drawTerrain(ctx, game) {
+            const patches = game.terrain || [];
+            const t = this.time;
+            for (const p of patches) {
+                const def = C.terrain.types[p.type];
+                if (!def) continue;
+                if (p.kind === 'river') {
+                    ctx.save();
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+                    const trace = () => {
+                        ctx.beginPath();
+                        ctx.moveTo(p.points[0].x, p.points[0].y);
+                        for (let i = 1; i < p.points.length; ++i) {
+                            ctx.lineTo(p.points[i].x, p.points[i].y);
+                        }
+                    };
+                    trace();
+                    ctx.strokeStyle = def.edge;
+                    ctx.lineWidth = p.radius * 2 + 10;
+                    ctx.globalAlpha = 0.65;
+                    ctx.stroke();
+                    trace();
+                    ctx.strokeStyle = def.color;
+                    ctx.lineWidth = p.radius * 2;
+                    ctx.globalAlpha = 0.78;
+                    ctx.stroke();
+                    // 顺流波纹与流向箭头
+                    ctx.globalAlpha = 0.55;
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 2.5;
+                    const ang = Math.atan2(p.flowY, p.flowX);
+                    const shift = (t * Math.sign(p.flowX || p.flowY || 1) * 35) % 90;
+                    for (let i = 0; i < p.points.length - 1; i += 2) {
+                        const pt = p.points[i];
+                        const off = Math.sin(i * 1.3 + t * 2) * 22;
+                        const x = pt.x - Math.sin(ang) * off;
+                        const y = pt.y + Math.cos(ang) * off;
+                        ctx.beginPath();
+                        ctx.moveTo(x - Math.cos(ang) * 16 + Math.sin(shift * 0.05) * 4,
+                            y - Math.sin(ang) * 16);
+                        ctx.lineTo(x + Math.cos(ang) * 16, y + Math.sin(ang) * 16);
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                } else if (p.shape === 'rect') {
+                    ctx.save();
+                    ctx.fillStyle = def.color;
+                    ctx.globalAlpha = 0.28;
+                    ctx.fillRect(p.x, p.y, p.w, p.h);
+                    ctx.strokeStyle = def.edge;
+                    ctx.lineWidth = 2;
+                    ctx.setLineDash([10, 8]);
+                    ctx.strokeRect(p.x, p.y, p.w, p.h);
+                    ctx.setLineDash([]);
+                    // 风道流动箭头
+                    const ang = Math.atan2(p.flowY, p.flowX);
+                    ctx.strokeStyle = def.edge;
+                    ctx.globalAlpha = 0.7;
+                    ctx.lineWidth = 3;
+                    for (let i = 0; i < 4; ++i) {
+                        const f = ((i / 4 + t * 0.25) % 1);
+                        const x = p.x + p.w * (0.15 + (p.flowX ? f * 0.7 : 0.5));
+                        const y = p.y + p.h * (0.15 + (p.flowY ? f * 0.7 : 0.5));
+                        ctx.beginPath();
+                        ctx.moveTo(x - Math.cos(ang) * 12, y - Math.sin(ang) * 12);
+                        ctx.lineTo(x + Math.cos(ang) * 10, y + Math.sin(ang) * 10);
+                        ctx.lineTo(x + Math.cos(ang - 0.6) * 4, y + Math.sin(ang - 0.6) * 4);
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                } else if (p.shape === 'circle') {
+                    ctx.save();
+                    ctx.fillStyle = def.color;
+                    ctx.globalAlpha = p.type === 'altar' ? 0.24 : 0.46;
+                    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+                    ctx.globalAlpha = 0.85;
+                    ctx.strokeStyle = def.edge;
+                    ctx.lineWidth = p.type === 'altar' ? 3 : 2;
+                    ctx.setLineDash(p.type === 'altar' ? [12, 8] : [6, 10]);
+                    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.stroke();
+                    ctx.setLineDash([]);
+                    if (p.type === 'altar') {
+                        ctx.translate(p.x, p.y);
+                        ctx.rotate(t * 0.4);
+                        ctx.globalAlpha = 0.75;
+                        for (let i = 0; i < 6; ++i) {
+                            const a = i * Math.PI / 3;
+                            ctx.beginPath();
+                            ctx.moveTo(Math.cos(a) * p.r * 0.55, Math.sin(a) * p.r * 0.55);
+                            ctx.lineTo(Math.cos(a) * p.r * 0.82, Math.sin(a) * p.r * 0.82);
+                            ctx.stroke();
+                        }
+                        ctx.fillStyle = def.edge;
+                        ctx.font = 'bold 24px sans-serif';
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText(def.icon, 0, 0);
+                    } else if (p.type === 'ice') {
+                        ctx.strokeStyle = '#ffffff';
+                        ctx.globalAlpha = 0.65;
+                        for (let i = 0; i < 3; ++i) {
+                            const a = i * Math.PI / 3 + 0.3;
+                            ctx.beginPath();
+                            ctx.moveTo(p.x - Math.cos(a) * p.r * 0.6, p.y - Math.sin(a) * p.r * 0.6);
+                            ctx.lineTo(p.x + Math.cos(a) * p.r * 0.6, p.y + Math.sin(a) * p.r * 0.6);
+                            ctx.stroke();
+                        }
+                    } else {
+                        ctx.fillStyle = def.edge;
+                        ctx.globalAlpha = 0.5;
+                        for (let i = 0; i < 5; ++i) {
+                            const a = i * 1.25 + t * 0.3;
+                            ctx.beginPath();
+                            ctx.arc(p.x + Math.cos(a) * p.r * 0.45,
+                                p.y + Math.sin(a) * p.r * 0.45, 6 + (i % 2) * 4, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                    }
+                    ctx.restore();
+                }
+            }
         }
 
         /* 主题漂浮粒子：让石厅有空气感与层次感 */

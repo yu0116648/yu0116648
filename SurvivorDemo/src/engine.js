@@ -68,6 +68,10 @@ window.SR = window.SR || {};
             this.pendingBlasts = [];        // 延迟二段引爆
 
             this.attackMode = options.attackMode || this.character.attackType;
+            // 角色专属三形态由菜单 / F 键传入 attackForm；未传时保留旧版通用武器映射
+            const kit = C.characterKits[this.character.id] || {};
+            this.attackForm = options.attackForm && kit[this.attackMode] === options.attackForm
+                ? options.attackForm : null;
             this.spellLevel = 1;
             this.attackTimer = 0;
             this.swingCount = 0;
@@ -146,6 +150,11 @@ window.SR = window.SR || {};
             this.floats = [];
             this.fx = [];
             this.obstacles = [];
+            this.terrain = [];              // 河道 / 熔岩 / 冰面 / 风道 / 祭坛等地形区域
+            this.terrainHazardTimer = 0;
+            this.groundType = null;
+            this.slideVx = 0;
+            this.slideVy = 0;
             this.portals = [];
             this.props = { chest: null, scroll: null, braziers: [], orb: null, orbGoal: null };
             this.zone = null;
@@ -259,6 +268,7 @@ window.SR = window.SR || {};
             this.zone = null;
             this.chestRespawn = 0;
             this.buildObstacles();
+            this.buildTerrain();
 
             const w = C.canvas.roomWidth;
             const h = C.canvas.roomHeight;
@@ -435,6 +445,129 @@ window.SR = window.SR || {};
                 tryPlace(this.rng.range(t + 140, w - t - 140), this.rng.range(t + 140, h - t - 140));
             }
             this.obstacles = rocks;
+        }
+
+        /* 地形使用独立派生 RNG 生成，不消耗主 rng，同种子 / 同地图 / 同房间完全可复现 */
+        buildTerrain() {
+            const defs = C.terrain.types;
+            const cfg = C.terrain.themes[this.theme.id] || C.terrain.themes.hall;
+            const trng = SR.createRng(SR.hashSeed(this.seedText + '|terrain|' + this.theme.id + '|' +
+                this.stageIndex + '|' + this.roomInFloor + '|' + this.roomType));
+            const w = C.canvas.roomWidth;
+            const h = C.canvas.roomHeight;
+            const t = C.canvas.wallThickness;
+            const patches = [];
+            const riverType = defs[cfg.river] ? cfg.river : 'river';
+            const horizontal = trng.chance(0.5);
+            const base = horizontal ? h * trng.range(0.36, 0.54) : w * trng.range(0.36, 0.54);
+            const phase = trng.range(0, Math.PI * 2);
+            const amp = trng.range(35, 68);
+            const radius = 88;
+            const points = [];
+            const steps = horizontal ? 22 : 16;
+            for (let i = 0; i <= steps; ++i) {
+                const f = i / steps;
+                const wave = Math.sin(f * Math.PI * 2 + phase) * amp;
+                points.push(horizontal
+                    ? { x: t + f * (w - 2 * t), y: clamp(base + wave, t + 120, h - t - 120) }
+                    : { x: clamp(base + wave, t + 120, w - t - 120), y: t + f * (h - 2 * t) });
+            }
+            const flowSpeed = defs[riverType].flow || 60;
+            const dir = trng.chance(0.5) ? 1 : -1;
+            patches.push({
+                kind: 'river', type: riverType, points: points, radius: radius,
+                flowX: horizontal ? dir * flowSpeed : 0,
+                flowY: horizontal ? 0 : dir * flowSpeed,
+            });
+
+            const freeForPatch = (x, y, r) => {
+                if (Math.hypot(x - w / 2, y - h * 0.74) < r + 95) return false; // 出生区
+                if (this.insideObstacle(x, y, r + 12)) return false;
+                return true;
+            };
+            for (const extra of cfg.extras || []) {
+                if (!defs[extra]) continue;
+                if (extra === 'wind') {
+                    // 两条顺风风道，流向与主河道垂直，提供位移博弈
+                    for (let i = 0; i < 2; ++i) {
+                        const vertical = horizontal;
+                        const rw = vertical ? 96 : 310;
+                        const rh = vertical ? 310 : 96;
+                        const x = vertical
+                            ? (i === 0 ? w * 0.16 : w * 0.78) - rw / 2
+                            : w * (i === 0 ? 0.20 : 0.68) - rw / 2;
+                        const y = vertical
+                            ? h * (i === 0 ? 0.20 : 0.62) - rh / 2
+                            : (i === 0 ? h * 0.14 : h * 0.78) - rh / 2;
+                        const cx = clamp(x + rw / 2, t + 60, w - t - 60);
+                        const cy = clamp(y + rh / 2, t + 60, h - t - 60);
+                        if (!this.insideObstacle(cx, cy, 60)) {
+                            const sign = i === 0 ? 1 : -1;
+                            patches.push({ kind: 'zone', shape: 'rect', type: extra,
+                                x: clamp(x, t + 20, w - t - rw - 20),
+                                y: clamp(y, t + 20, h - t - rh - 20),
+                                w: rw, h: rh,
+                                flowX: vertical ? 0 : sign * defs[extra].flow,
+                                flowY: vertical ? sign * defs[extra].flow : 0 });
+                        }
+                    }
+                } else {
+                    const count = extra === 'altar' ? 2 : 3;
+                    for (let i = 0; i < count; ++i) {
+                        const r = extra === 'altar' ? 92 : trng.range(85, 112);
+                        let placed = null;
+                        for (let tries = 0; tries < 24; ++tries) {
+                            const x = trng.range(t + 140, w - t - 140);
+                            const y = trng.range(t + 140, h - t - 140);
+                            if (!freeForPatch(x, y, r)) continue;
+                            placed = { x: x, y: y };
+                            break;
+                        }
+                        if (placed) patches.push({ kind: 'zone', shape: 'circle', type: extra,
+                            x: placed.x, y: placed.y, r: r });
+                    }
+                }
+            }
+            this.terrain = patches;
+            this.groundType = null;
+            this.slideVx = 0;
+            this.slideVy = 0;
+            this.terrainHazardTimer = 0;
+        }
+
+        terrainAt(x, y) {
+            const patches = this.terrain || [];
+            for (let i = patches.length - 1; i >= 0; --i) {
+                const p = patches[i];
+                if (p.kind === 'river') {
+                    for (let j = 0; j < p.points.length; ++j) {
+                        if (Math.hypot(x - p.points[j].x, y - p.points[j].y) <= p.radius) return p;
+                    }
+                } else if (p.shape === 'circle') {
+                    if (Math.hypot(x - p.x, y - p.y) <= p.r) return p;
+                } else if (p.shape === 'rect') {
+                    if (x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) return p;
+                }
+            }
+            return null;
+        }
+
+        updateTerrain(dt) {
+            const p = this.player;
+            const pg = this.terrainAt(p.x, p.y);
+            const pdf = pg ? C.terrain.types[pg.type] : null;
+            this.groundType = pdf ? pg.type : null;
+            this.terrainHazardTimer = (this.terrainHazardTimer || 0) + dt;
+            const tick = C.terrain.mechanics.hazardTickInterval;
+            if (this.terrainHazardTimer < tick) return;
+            this.terrainHazardTimer -= tick;
+            if (pdf && pdf.dps) this.applyDamageToPlayer(pdf.dps * tick, pdf.name);
+            for (const e of this.enemies) {
+                if (e.hp <= 0) continue;
+                const eg = this.terrainAt(e.x, e.y);
+                const edef = eg ? C.terrain.types[eg.type] : null;
+                if (edef && edef.dps) this.damageEnemy(e, edef.dps * tick, edef.name, null, false, true);
+            }
         }
 
         findFreeSpot(x1, x2, y1, y2, radius) {
@@ -988,11 +1121,35 @@ window.SR = window.SR || {};
         /* ---------- 玩家移动与自动攻击 ---------- */
 
         weaponForMode() {
+            if (this.attackForm) return this.attackForm;
             if (this.attackMode === this.character.attackType) return this.character.weaponId;
             return this.attackMode === 'melee' ? 'iron_slash' : 'arcane_bolt';
         }
 
+        /* 按 F 在角色的「远程 → 近战 → 法术范围」三形态间循环 */
+        setAttackForm(mode) {
+            if (C.attackFormOrder.indexOf(mode) < 0) return false;
+            const kit = C.characterKits[this.character.id] || {};
+            this.attackMode = mode;
+            this.attackForm = kit[mode] || null;
+            this.attackTimer = Math.min(this.attackTimer, 0.15);
+            const form = C.attackForms[mode];
+            const w = C.weapons[this.weaponForMode()];
+            this.setBanner('切换' + form.name + '：' + w.name, 1.4);
+            SR.SFX && SR.SFX.card && SR.SFX.card();
+            this.emit();
+            return true;
+        }
+
+        cycleAttackMode() {
+            const order = C.attackFormOrder;
+            const idx = order.indexOf(this.attackMode);
+            return this.setAttackForm(order[(idx + 1) % order.length]);
+        }
+
+        /* 兼容旧版远程 / 近战二态切换接口（工具与既有测试仍可调用） */
         toggleAttackMode() {
+            this.attackForm = null;
             this.attackMode = this.attackMode === 'ranged' ? 'melee' : 'ranged';
             this.attackTimer = Math.min(this.attackTimer, 0.15);
             const w = C.weapons[this.weaponForMode()];
@@ -1012,8 +1169,11 @@ window.SR = window.SR || {};
             const contractFactor = this.contract ? C.contract.cooldownMult : 1;
             const furyFactor = this.relicFlags.low_hp_fury && this.player.hp < this.player.maxHp * 0.35
                 ? 1 / 1.35 : 1;
+            const ground = this.terrainAt(this.player.x, this.player.y);
+            const gdef = ground ? C.terrain.types[ground.type] : null;
+            const terrainFactor = gdef && gdef.attackIntervalMult ? gdef.attackIntervalMult : 1;
             return C.player.attackInterval * this.stats.attackIntervalMult * scrollFactor *
-                contractFactor * furyFactor;
+                contractFactor * furyFactor * terrainFactor;
         }
 
         elementForHit() {
@@ -1105,14 +1265,39 @@ window.SR = window.SR || {};
                 SR.SFX && SR.SFX.dash && SR.SFX.dash();
             }
             const scrollSpeed = this.scrolls.find(function (s) { return s.def.speedMult; });
-            const speed = this.stats.moveSpeed * (scrollSpeed ? scrollSpeed.def.speedMult : 1);
+            const pg = this.terrainAt(p.x, p.y);
+            const pgDef = pg ? C.terrain.types[pg.type] : null;
+            const speed = this.stats.moveSpeed * (scrollSpeed ? scrollSpeed.def.speedMult : 1) *
+                (pgDef ? (pgDef.speedMult || 1) : 1);
             if (p.dashTimer > 0) {
                 p.dashTimer -= dt;
                 p.x += p.dashVx * dt;
                 p.y += p.dashVy * dt;
+                this.slideVx = 0;
+                this.slideVy = 0;
             } else if (len > 0) {
                 p.x += dx * speed * dt;
                 p.y += dy * speed * dt;
+                if (pgDef && pgDef.slide) {
+                    this.slideVx = dx * speed;
+                    this.slideVy = dy * speed;
+                } else {
+                    this.slideVx = 0;
+                    this.slideVy = 0;
+                }
+            } else if (pgDef && pgDef.slide && (this.slideVx || this.slideVy)) {
+                // 冰面惯性：松开方向键后仍滑行并逐渐衰减
+                p.x += this.slideVx * dt;
+                p.y += this.slideVy * dt;
+                const decay = Math.exp(-C.terrain.mechanics.iceSlideDecay * dt);
+                this.slideVx *= decay;
+                this.slideVy *= decay;
+                if (Math.hypot(this.slideVx, this.slideVy) < 8) { this.slideVx = 0; this.slideVy = 0; }
+            }
+            // 河道 / 风道水流推力：顺流加速、逆流阻滞
+            if (p.dashTimer <= 0 && pg && pg.flowX) {
+                p.x += pg.flowX * dt;
+                p.y += pg.flowY * dt;
             }
             p.moving = len > 0 || p.dashTimer > 0;
             if (p.moving) p.walkTime += dt * 9;
@@ -1167,6 +1352,13 @@ window.SR = window.SR || {};
             if (weaponId === 'sun_pulse') {
                 return this.stats.attackRange * (0.56 + Math.min(0.16, lv * 0.006));
             }
+            const def = C.weapons[weaponId];
+            if (def && def.category === 'melee' && def.radiusFactor) {
+                return this.stats.attackRange * (def.radiusFactor + Math.min(0.14, lv * 0.006));
+            }
+            if (def && def.category === 'spell' && def.spellRadius) {
+                return def.spellRadius * (1 + Math.min(0.30, lv * 0.02));
+            }
             return this.stats.attackRange;
         }
 
@@ -1178,8 +1370,19 @@ window.SR = window.SR || {};
             }
             if (this.attackTimer > 0) return;
             const weaponId = this.weaponForMode();
+            const def = C.weapons[weaponId];
+            if (def && def.category === 'spell') {
+                // 法术范围形态：在索敌范围内的目标处展开法阵，避免空放
+                const range = Math.max(this.stats.attackRange * 1.3, this.weaponRadius(weaponId) * 0.85);
+                const spellTarget = this.nearestEnemy(this.player, range);
+                if (!spellTarget) { this.attackTimer = 0.08; return; }
+                this.attackTimer = this.attackInterval();
+                this.player.recoil = 1;
+                this.fireWeapon(weaponId, spellTarget);
+                return;
+            }
             // 自动索敌范围必须与近战挥砍 / 太阳脉冲实际命中半径一致（+最小怪半径 9px），否则会空挥
-            const range = weaponId === 'arcane_greatsword' || weaponId === 'sun_pulse'
+            const range = def && (def.category === 'melee' || weaponId === 'sun_pulse')
                 ? this.weaponRadius(weaponId) + 9 : this.stats.attackRange;
             const target = this.nearestEnemy(this.player, range);
             if (!target) { this.attackTimer = 0.08; return; }
@@ -1281,6 +1484,56 @@ window.SR = window.SR || {};
             } else if (weaponId === 'arcane_bolt') {
                 this.spawnPlayerProjectile(p.x, p.y, angle, 420, 1, element, 0,
                     '基础魔弹', 7, { homing: false, signature: false });
+            } else if (weaponId === 'star_blade' || weaponId === 'solar_saber' || weaponId === 'moon_sickle') {
+                const def = C.weapons[weaponId];
+                const radius = this.weaponRadius(weaponId);
+                const hitEl = element || def.bonusElement || null;
+                this.addFx({ type: 'arc', x: p.x, y: p.y, r: radius, angle: angle,
+                    color: def.color, life: 0.26, maxLife: 0.26 });
+                this.forEachTarget((e) => {
+                    const ea = Math.atan2(e.y - p.y, e.x - p.x);
+                    const diff = directed
+                        ? Math.abs(Math.atan2(Math.sin(ea - angle), Math.cos(ea - angle))) : 0;
+                    if (diff <= 1.15 && dist(p, e) <= radius + e.radius) {
+                        const hit = this.computeHitDamage(false, e);
+                        this.damageEnemy(e, hit.value * (def.damageMult || 1), def.name, hitEl, hit.crit);
+                    }
+                });
+            } else if (weaponId === 'sword_wave') {
+                const def = C.weapons[weaponId];
+                this.spawnPlayerProjectile(p.x, p.y, angle, def.projectileSpeed,
+                    def.damageMult || 1, element, def.pierce || 4, def.name, 11,
+                    { homing: false, signature: false, wave: true });
+            } else if (weaponId === 'star_nova' || weaponId === 'earth_shock' ||
+                weaponId === 'sun_flare' || weaponId === 'lunar_tide') {
+                const def = C.weapons[weaponId];
+                const radius = this.weaponRadius(weaponId);
+                const cx = target ? target.x : p.x;
+                const cy = target ? target.y : p.y;
+                const hit = this.computeHitDamage(false, target);
+                this.addFx({ type: 'ring', x: cx, y: cy, r: radius, color: def.color,
+                    life: 0.38, maxLife: 0.38 });
+                this.forEachTarget((e) => {
+                    if (Math.hypot(cx - e.x, cy - e.y) <= radius + e.radius) {
+                        this.damageEnemy(e, hit.value * (def.damageMult || 1),
+                            def.name, element, hit.crit);
+                        if (def.slowArea) e.status.ice = Math.max(e.status.ice, C.elements.duration);
+                    }
+                });
+                if (def.doubleBlast) {
+                    this.pendingBlasts.push({
+                        x: cx, y: cy, r: radius * 0.82,
+                        damage: hit.value * 0.65, element: element, crit: hit.crit,
+                        source: def.name + '·二段', color: def.color,
+                        timeLeft: C.progression.sunChainDelay,
+                    });
+                }
+                if (def.shockwave) {
+                    this.hazards.push({ type: 'shockwave', x: cx, y: cy, r: 20,
+                        maxR: radius * 1.5, speed: 420, hit: false, friendly: true,
+                        damage: Math.round(SR.normalDamageOf(this.stats) * 0.8),
+                        source: def.name, color: def.color });
+                }
             } else {
                 const radius = this.stats.attackRange * 0.62;
                 this.addFx({ type: 'arc', x: p.x, y: p.y, r: radius, angle: angle,
@@ -1509,8 +1762,11 @@ window.SR = window.SR || {};
                         }
                     }
                 }
-                e.x += vx * dt;
-                e.y += vy * dt;
+                const eg = this.terrainAt(e.x, e.y);
+                const egDef = eg ? C.terrain.types[eg.type] : null;
+                const gMult = egDef ? (egDef.speedMult || 1) : 1;
+                e.x += vx * gMult * dt + (eg ? (eg.flowX || 0) * dt : 0);
+                e.y += vy * gMult * dt + (eg ? (eg.flowY || 0) * dt : 0);
                 this.collideObstacles(e, e.radius);
                 e.facing = Math.atan2(this.player.y - e.y, this.player.x - e.x); // 始终正对玩家
 
@@ -1702,6 +1958,21 @@ window.SR = window.SR || {};
             if (this.mutation === 'flame_age' && (source === '灼烧' || element === 'fire')) {
                 dmg *= 1.6;
             }
+            // 地形机制：导电河道内雷电增伤并向周围敌人传导感电
+            const pg = this.terrainAt(this.player.x, this.player.y);
+            const pgDef = pg ? C.terrain.types[pg.type] : null;
+            if (!silent && element === 'lightning' && pgDef && pgDef.conductive) {
+                dmg *= C.terrain.mechanics.riverLightningMult;
+                if (enemy.status && enemy.status.lightning <= 0) {
+                    this.forEachTarget((other) => {
+                        if (other !== enemy && dist(enemy, other) <= C.terrain.mechanics.conductRadius) {
+                            this.damageEnemy(other, dmg * C.terrain.mechanics.conductDamageMult,
+                                '河道导电', null, false, true);
+                            if (other.status) other.status.lightning = C.elements.duration;
+                        }
+                    });
+                }
+            }
             if (enemy.isBoss) {
                 this.applyDamageToBoss(dmg, source, element, crit, silent);
                 return;
@@ -1791,6 +2062,9 @@ window.SR = window.SR || {};
             dmg *= 1 - (this.character.damageReduction || 0);
             const barrier = this.scrolls.find(function (s) { return s.def.drAdd; });
             if (barrier) dmg *= 1 - barrier.def.drAdd;
+            const ground = this.terrainAt(p.x, p.y);
+            const gdef = ground ? C.terrain.types[ground.type] : null;
+            if (gdef && gdef.damageReduction) dmg *= 1 - gdef.damageReduction;
             if (this.relicFlags.low_hp_fury && p.hp < p.maxHp * 0.35) dmg *= 1.2;
             dmg = Math.max(1, dmg);
             p.hp -= dmg;
@@ -2191,6 +2465,7 @@ window.SR = window.SR || {};
             if (this.boss) this.bossTime += dt;
             else this.stageClock += dt;
             this.updatePlayer(dt);
+            this.updateTerrain(dt);
             this.updateMagnet(dt);
             this.updateScrolls(dt);
             this.updateAutoAttack(dt);
@@ -2397,6 +2672,8 @@ window.SR = window.SR || {};
                     this[key] = JSON.parse(JSON.stringify(data[key]));
                 }
             }
+            // 地形由独立派生 RNG 决定，恢复时按当前关卡与房间确定性重建（不消耗主 rng）
+            this.buildTerrain();
             this.paused = false;
             this.emit();
             return true;
