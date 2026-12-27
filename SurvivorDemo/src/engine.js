@@ -9,6 +9,22 @@ window.SR = window.SR || {};
     const SNAPSHOT_SKIP = { rng: 1, onChange: 1, character: 1, theme: 1, map: 1, input: 1 };
     const clamp = function (v, lo, hi) { return Math.max(lo, Math.min(hi, v)); };
     const dist = function (a, b) { return Math.hypot(a.x - b.x, a.y - b.y); };
+    // 局外记录统一入口：图鉴走 SR.Meta，成就 / 统计 / 快照走 SR.Platform（零数值影响）
+    const metaCodex = function (category, id, game) {
+        if (!SR.Meta) return;
+        const before = game ? SR.Meta.get().achievements.slice() : null;
+        SR.Meta.recordCodex(category, id);
+        SR.Meta.syncAchievements();
+        if (game) {
+            game.runAchievements = game.runAchievements || [];
+            for (const a of SR.Meta.get().achievements) {
+                if (before.indexOf(a) < 0 && game.runAchievements.indexOf(a) < 0) game.runAchievements.push(a);
+            }
+        }
+    };
+    const metaStat = function (name, value) {
+        if (SR.Platform) SR.Platform.setStat(name, value);
+    };
 
     class Game {
         constructor(options, onChange) {
@@ -22,6 +38,8 @@ window.SR = window.SR || {};
             this.character = C.characters.find(function (c) { return c.id === options.characterId; }) || C.characters[0];
             this.theme = C.dungeon.themes[mapId];
             this.map = this.theme;
+            this.runAchievements = [];  // 本局新解锁成就（仅展示，零数值奖励）
+            metaStat('mapStart:' + mapId, 1);
 
             this.stats = Object.assign({}, C.stats);
             const talent = this.character.talentStats || {};
@@ -142,6 +160,7 @@ window.SR = window.SR || {};
         enterRoom(type, initial) {
             this.theme = this.map;
             this.roomType = type;
+            metaCodex('room', type, this);
             this.roomTime = 0;
             this.spawnAccumulator = 0;
             this.surge = null;
@@ -433,6 +452,7 @@ window.SR = window.SR || {};
         startBoss() {
             const t = this.pickBossTemplate();
             if (!t) return;
+            metaCodex('boss', t.id, this);
             this.stage = 'boss';
             this.bossTime = 0;
             this.enemies = [];
@@ -671,12 +691,17 @@ window.SR = window.SR || {};
         finishBoss() {
             if (!this.boss) return;
             const name = this.boss.template.name;
+            const bossId = this.boss.template.id;
             this.boss = null;
             this.zone = null;
             this.enemies = [];
             this.projectiles = this.projectiles.filter(function (p) { return p.friendly; });
             this.clearedBosses++;
             this.bossClearStep = this.clearedBosses;
+            this.unlockMetaAchievement('first_blood');
+            metaStat('bossFirstKill:' + bossId, 1);
+            if (this.curseWavesLeft > 0) this.unlockMetaAchievement('curse_survivor');
+            if (this.clearedBosses >= C.progression.stages) this.unlockMetaAchievement('three_bosses');
             if (this.clearedBosses < C.progression.stages) {
                 this.nextBossAt = C.progression.bossTimes[this.clearedBosses];
             } else {
@@ -780,10 +805,12 @@ window.SR = window.SR || {};
         spawnEnemy(type, pos, isElite, affix) {
             const def = C.enemies[type];
             if (!def) return null;
+            metaCodex('enemy', type);
             const sc = this.timeScale();
             const elite = !!isElite;
             const em = elite ? C.enemies.elite : {};
             const resolvedAffix = affix || (elite ? this.rng.pick(C.enemies.affixes) : '');
+            if (elite) metaCodex('affix', resolvedAffix);
             const swiftMult = elite && resolvedAffix === '迅捷' ? (em.swiftSpeedMult || 1.4) : 1;
             const maxHp = Math.round(def.hp * sc.hp * (em.hpMult || 1));
             const e = {
@@ -1415,6 +1442,7 @@ window.SR = window.SR || {};
             this.statsRuntime.reactions[key] = (this.statsRuntime.reactions[key] || 0) + 1;
             if (key === 'conflict') {
                 this.statsRuntime.conflicts++;
+                metaStat('conflicts', 1);
                 enemy.status.fire = 0;
                 enemy.status.ice = 0;
                 return; // 冲突不计入连击
@@ -1424,6 +1452,8 @@ window.SR = window.SR || {};
             this.reactionFlash = C.elements.comboFlash;
             this.statsRuntime.maxReactionCombo = Math.max(
                 this.statsRuntime.maxReactionCombo || 0, this.reactionCombo);
+            metaStat('reactions', 1);
+            if (this.reactionCombo >= 10) this.unlockMetaAchievement('combo_10');
             this.addFloat(enemy.x, enemy.y - enemy.radius - 26,
                 '反应 ×' + this.reactionCombo + ' · ' + SR.REACTIONS[key].name,
                 C.elements.colors[b] || C.elements.colors[a] || '#ffd54f');
@@ -1564,6 +1594,7 @@ window.SR = window.SR || {};
 
         killEnemy(enemy, source) {
             this.statsRuntime.kills++;
+            metaStat('totalKills', 1);
             this.fx.push({ type: 'ring', x: enemy.x, y: enemy.y, r: enemy.radius * 2.4,
                 color: enemy.color, life: 0.25, maxLife: 0.25 });
             const orbXp = Math.round(enemy.xp);
@@ -1660,6 +1691,12 @@ window.SR = window.SR || {};
                 }) : C.bonuses.relics;
             const relic = this.rng.pick(pool.length ? pool : C.bonuses.relics);
             this.relics.push(relic);
+            metaCodex('relic', relic.id, this);
+            metaStat('relicsOpened', 1);
+            if (cursed) {
+                metaStat('curseChests', 1);
+                this.unlockMetaAchievement('cursed_chest');
+            }
             if (relic.hpAdd) {
                 this.player.maxHp += relic.hpAdd;
                 this.player.hp = Math.min(this.player.maxHp, this.player.hp + relic.hpAdd);
@@ -1735,6 +1772,7 @@ window.SR = window.SR || {};
 
         unlockContract() {
             this.contract = true;
+            this.unlockMetaAchievement('contract');
             this.setBanner('✦ 单法术契约达成！' + C.weapons[this.character.weaponId].name +
                 ' 伤害 ×' + C.contract.damageMult + '，冷却 ×' + C.contract.cooldownMult, 3.2);
         }
@@ -1782,6 +1820,7 @@ window.SR = window.SR || {};
                 }
             }
             this.cards.push(card);
+            if (this.cards.length >= 30) this.unlockMetaAchievement('inspiration');
             SR.SFX && SR.SFX.card && SR.SFX.card();
             if (card.statKey === 'magnet') SR.SFX && SR.SFX.magnet && SR.SFX.magnet();
             this.addFloat(this.player.x, this.player.y - 36,
@@ -1816,6 +1855,7 @@ window.SR = window.SR || {};
             if (this.phase !== 'element' || !this.elementChoices[index]) return;
             const el = this.elementChoices[index];
             this.elements.push(el.id);
+            metaCodex('element', el.id, this);
             this.setBanner('元素铭刻：' + el.name + '（' + el.status + '）', 2.0);
             this.elementChoices = [];
             this.phase = 'playing';
@@ -1832,6 +1872,7 @@ window.SR = window.SR || {};
             if (this.phase !== 'fusion' || !this.fusionChoices[index]) return;
             const f = this.fusionChoices[index];
             this.fusions.push(f.id);
+            metaCodex('fusion', f.id);
             this.setBanner('元素融合：' + f.name, 2.2);
             this.fusionChoices = [];
             this.phase = 'playing';
@@ -1847,6 +1888,8 @@ window.SR = window.SR || {};
             if (this.paused || this.phase !== 'playing') return;
             this.runTime += dt;
             this.roomTime += dt;
+            if (this.statsRuntime.damageTaken <= 0 && this.runTime >= 180) this.unlockMetaAchievement('untouched_3m');
+            if (this.endlessMode && this.runTime >= 300) this.unlockMetaAchievement('endless_5m');
             if (this.reactionCombo > 0) {
                 this.reactionComboTimer = Math.max(0, this.reactionComboTimer - dt);
                 if (this.reactionComboTimer <= 0) this.reactionCombo = 0;
@@ -1898,7 +1941,13 @@ window.SR = window.SR || {};
             if (this.phase === 'result') return;
             this.phase = 'result';
             if (won) this.statsRuntime.causeOfDeath = '主动结算通关';
-            SR.Game.clearSnapshot(); // 死亡或通关后立即清除局内快照，禁止复活 / 跨局继承
+            SR.Platform && SR.Platform.clearSnapshot(); // 死亡或通关后立即清除局内快照，禁止复活 / 跨局继承
+            const info = SR.Meta ? SR.Meta.recordRun(this.resultSummary(), this) : { newAchievements: [] };
+            const merged = this.runAchievements.slice();
+            for (const id of (info.newAchievements || [])) {
+                if (merged.indexOf(id) < 0) merged.push(id);
+            }
+            this.metaRunInfo = Object.assign({}, info, { newAchievements: merged });
             this.emit();
         }
 
@@ -1918,6 +1967,12 @@ window.SR = window.SR || {};
 
         emit() {
             if (this.onChange) this.onChange(this);
+        }
+
+        unlockMetaAchievement(id) {
+            if (SR.Platform && SR.Platform.unlockAchievement(id)) {
+                this.runAchievements.push(id);
+            }
         }
 
         resultSummary() {
@@ -1950,6 +2005,11 @@ window.SR = window.SR || {};
                 stage: this.stageIndex + 1,
                 usedBosses: this.usedBossIds.length,
                 signatureChoice: this.signatureChoice,
+                newAchievements: (this.metaRunInfo && this.metaRunInfo.newAchievements) || [],
+                dailyBest: (this.metaRunInfo && this.metaRunInfo.dailyBest) ||
+                    (SR.Meta && /^D-\d{8}$/.test(this.seedText) ? SR.Meta.getDailyBest(this.seedText) : null),
+                isNewDailyBest: !!(this.metaRunInfo && this.metaRunInfo.isNewDailyBest),
+                isNewCharBest: !!(this.metaRunInfo && this.metaRunInfo.isNewCharBest),
                 shieldBroken: r.shieldBroken,
                 enraged: r.enraged,
                 endlessFloors: this.endlessCycle,

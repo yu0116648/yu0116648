@@ -447,6 +447,13 @@ window.SR = window.SR || {};
         },
     };
 
+    // 房间类型 ID（图鉴 room 分类来源，零数值影响）
+    SR.CONFIG.ROOM_TYPES = {
+        quest: { id: 'quest', name: '任务法阵房', desc: '完成清剿 / 守卫 / 点火 / 光球任务获取额外抽卡' },
+        elite: { id: 'elite', name: '精英领域房', desc: '精英怪携带迅捷 / 硬壳 / 分裂 / 光环词缀' },
+        combat: { id: 'combat', name: '纯战斗房', desc: '连续怪潮与宝箱补给' },
+    };
+
     SR.xpForLevel = function (level) {
         const c = SR.CONFIG.xp;
         return Math.round(c.base + c.linear * (level - 1) + c.quadratic * (level - 1) * (level - 1));

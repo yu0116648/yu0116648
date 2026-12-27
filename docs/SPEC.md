@@ -99,3 +99,9 @@ QTest 覆盖：同种子确定性、不同种子差异性、边界恒墙、单�
 4. **诅咒宝箱**：`bonuses.cursedChestChance=0.25`、同一 rng 流（保存并回退 rng 状态，保证同种子既有抽取不变），紫红描边 + 紫雾脉冲外观与专属标签；开启立即给 1 件 `cursedRelicPool` 遗物，随后 `curseWaveCount=2` 波 `startWave` 目标 ×`curseWaveMult=1.3`，HUD 显示剩余诅咒波数；普通宝箱与 32 秒刷新规则不变。
 5. **中断可恢复快照**：`rng.getState()/setState(s)`，`Game.snapshot()/restore(data)` 与 `Game.saveSnapshot/loadSnapshot/clearSnapshot` 单槽版本化 localStorage；暂停面板「保存并退出」、菜单「继续上次进度 / 开始新游戏」；恢复后 HUD、Boss 倒计时、宝箱刷新计时、元素反应冷却与随机序列一致；死亡或通关立即清除快照，不提供读档复活或跨局继承。
 
+## 用户粘性契约（零局外数值影响）
+
+1. **局外记录层 `src/meta.js`（`SR.Meta`）**：独立 key `sr_starlight_corridor_meta`（与 `sr_starlight_corridor_snapshot` 分离），`version=1`、try/catch 容错、损坏自动重置；`codex` 7 类去重（ID 取 `boss.roster / bonuses.relics / elements.descriptions / fusion.options / enemies / ROOM_TYPES / affixes`）、15 个零数值成就、角色×地图 `best` 与 `globalBest`、`stats`（预留 Steam）、`daily`；成就达成复用 `#eventToast`，结算页列「本局新解锁成就」；菜单「图鉴 / 成就 / 记录」分类标签与 `???` 防剧透，清空需二次确认，手机端可滚动。
+2. **每日种子与分享卡片**：`dailyKey(date)` 按本地日期产出 `D-YYYYMMDD`，`daily[dateKey]` 同日取最好、跨日隔离，结算页显示「今日最佳」；复制战绩纯文本优先 `navigator.clipboard.writeText`、降级隐藏 textarea + `execCommand('copy')`；分享图由离屏 Canvas 自绘 900×1200 竖版（粗深色描边 + 赛璐璐色块 + 星轨纹样 + 角色立绘，无外部字体/图片），弹窗预览、下载 PNG、`ClipboardItem` 可用时才显示复制图片。
+3. **Steam 平台适配层 `src/platform.js`（`SR.Platform`）**：统一 `init / unlockAchievement / setStat / saveSnapshot / loadSnapshot / clearSnapshot`，web adapter 转发 `SR.Meta` 与 `SR.Game`；预留 `window.Steamworks = { available: true, adapter }` 接入点，只替换 adapter 不改 engine/ui；engine/ui 的成就解锁、统计累加与快照调用统一走 `SR.Platform`，图鉴直连 `SR.Meta.recordCodex`。
+

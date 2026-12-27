@@ -32,12 +32,32 @@ window.SR = window.SR || {};
             this.landscapeRequested = false;
             if (this.mobileUI) document.body.classList.add('mobile-ui');
             this.panelOpen = !this.mobileUI;
+            this.metaTab = 'codex';
+            this.metaCodexCat = 'boss';
+            this.clearMetaArmed = false;
+            this.toastLocked = false;
+            this.shareCanvas = null;
+            SR.Platform && SR.Platform.init && SR.Platform.init();
+            SR.Platform && SR.Platform.onAchievement && SR.Platform.onAchievement((id) => {
+                const def = SR.Meta && SR.Meta.ACHIEVEMENTS.find(function (a) { return a.id === id; });
+                if (!def) return;
+                const el = $('eventToast');
+                el.textContent = '🏆 成就解锁：' + def.name + '（' + def.desc + '）';
+                el.classList.remove('hidden');
+                this.toastLocked = true;
+                clearTimeout(this._achToastTimer);
+                this._achToastTimer = setTimeout(() => {
+                    this.toastLocked = false;
+                    if (!(this.game && this.game.notice)) el.classList.add('hidden');
+                }, 3200);
+            });
             this.buildMenu();
             this.bindMenu();
             this.refreshContinueBtn();
             this.bindGameControls();
             this.bindTouchControls();
             this.showScreen('menu');
+            this.refreshDailyHint();
             SR.SFX && SR.SFX.setMusicMode && SR.SFX.setMusicMode('menu');
             this.syncViewport();
             window.addEventListener('resize', () => this.syncViewport());
@@ -257,14 +277,159 @@ window.SR = window.SR || {};
             });
         }
 
+        refreshDailyHint() {
+            if (!SR.Meta) return;
+            const key = SR.Meta.todayKey();
+            const best = SR.Meta.getDailyBest(key);
+            $('dailyHint').textContent = best
+                ? ' 今日 ' + key + ' 最佳：' + formatTime(best.bestTime) + ' · Lv.' + best.bestLevel +
+                  ' · 击杀 ' + best.maxKills + (best.cleared ? ' · 已通关' : '')
+                : ' 今日 ' + key + ' 尚无记录';
+        }
+
         refreshContinueBtn() {
-            const snap = SR.Game && SR.Game.loadSnapshot ? SR.Game.loadSnapshot() : null;
+            const snap = SR.Platform ? SR.Platform.loadSnapshot() : null;
             $('continueBtn').classList.toggle('hidden', !snap);
             $('startBtn').innerHTML = snap ? '开始新游戏 <span>→</span>' : '开始冒险 <span>→</span>';
         }
 
+        openMetaPanel() {
+            $('metaPanel').classList.remove('hidden');
+            this.renderMetaPanel();
+        }
+
+        codexCatalog() {
+            const affixDesc = {
+                迅捷: '移速 ×1.4', 硬壳: '35% 最大生命护盾',
+                分裂: '死亡分裂 2 只小史莱姆', 光环: '180px 内其他怪物移速 +20%',
+            };
+            return {
+                boss: C.boss.roster.map(function (t) {
+                    return { id: t.id, name: t.name, desc: t.mechanic };
+                }),
+                relic: C.bonuses.relics.map(function (r) {
+                    return { id: r.id, name: r.icon + ' ' + r.name, desc: r.desc };
+                }),
+                element: Object.keys(C.elements.descriptions).map(function (k) {
+                    return { id: k, name: SR.ELEMENTS[k].icon + ' ' + SR.ELEMENTS[k].name,
+                        desc: SR.ELEMENTS[k].status + '：' + SR.ELEMENTS[k].desc };
+                }),
+                fusion: C.fusion.options.map(function (f) {
+                    return { id: f.id, name: f.name, desc: f.desc };
+                }),
+                enemy: ['slime', 'archer', 'charger', 'mini'].map(function (k) {
+                    return { id: k, name: C.enemies[k].name, desc: '基础怪物 · 生命 ' + C.enemies[k].hp };
+                }),
+                room: Object.keys(C.ROOM_TYPES).map(function (k) {
+                    return { id: k, name: C.ROOM_TYPES[k].name, desc: C.ROOM_TYPES[k].desc };
+                }),
+                affix: C.enemies.affixes.map(function (k) {
+                    return { id: k, name: k, desc: affixDesc[k] || '' };
+                }),
+            };
+        }
+
+        renderMetaPanel() {
+            if (!SR.Meta) return;
+            const d = SR.Meta.get();
+            for (const btn of $('metaTabs').querySelectorAll('.meta-tab')) {
+                btn.classList.toggle('active', btn.getAttribute('data-tab') === this.metaTab);
+            }
+            const body = $('metaBody');
+            if (this.metaTab === 'codex') {
+                const cat = this.metaCodexCat;
+                const catalog = this.codexCatalog();
+                const items = catalog[cat] || [];
+                const seen = d.codex[cat] || [];
+                const subtabs = SR.Meta.CODEX_CATEGORIES.map((c) => {
+                    const n = (d.codex[c.key] || []).length;
+                    return '<button class="meta-subtab' + (c.key === cat ? ' active' : '') +
+                        '" data-cat="' + c.key + '" type="button">' + c.name + ' ' + n + '/' +
+                        (catalog[c.key] || []).length + '</button>';
+                }).join('');
+                body.innerHTML = '<div class="meta-subtabs">' + subtabs + '</div>' +
+                    '<div class="meta-progress">收集进度 ' + seen.length + '/' + items.length +
+                    ' · 未解锁项显示 ???</div><div class="meta-grid">' +
+                    items.map(function (it) {
+                        const got = seen.indexOf(it.id) >= 0;
+                        return '<div class="meta-item ' + (got ? 'unlocked' : 'locked') + '">' +
+                            '<b>' + (got ? escapeHtml(it.name) : '???') + '</b>' +
+                            (got ? escapeHtml(it.desc) : '尚未收录 · 局内遇见后解锁') + '</div>';
+                    }).join('') + '</div>';
+            } else if (this.metaTab === 'achievements') {
+                const unlocked = d.achievements;
+                body.innerHTML = '<div class="meta-progress">已解锁 ' + unlocked.length + '/' +
+                    SR.Meta.ACHIEVEMENTS.length + ' · 全部成就零数值奖励</div>' +
+                    SR.Meta.ACHIEVEMENTS.map(function (a) {
+                        const got = unlocked.indexOf(a.id) >= 0;
+                        return '<div class="meta-ach ' + (got ? 'done' : '') + '">' +
+                            '<span class="meta-ach-icon">' + (got ? '🏆' : '🔒') + '</span>' +
+                            '<span><b>' + (got ? escapeHtml(a.name) : '???') + '</b>' +
+                            escapeHtml(got ? a.desc : '未达成成就') + '</span></div>';
+                    }).join('');
+            } else {
+                const gb = d.globalBest, st = d.stats;
+                const daily = SR.Meta.getDailyBest();
+                const rows = C.characters.map((ch) => {
+                    return '<tr><td>' + ch.icon + ' ' + ch.name + '</td>' +
+                        C.dungeon.mapOrder.map(function (th) {
+                            const b = d.best[ch.id] && d.best[ch.id][th];
+                            return '<td>' + (b ? (b.cleared ? '★ ' : '') + formatTime(b.maxTime) +
+                                ' · Lv.' + b.maxLevel : '—') + '</td>';
+                        }).join('') + '</tr>';
+                }).join('');
+                body.innerHTML =
+                    '<div class="meta-section-title">全局最佳</div>' +
+                    '<div class="meta-grid">' +
+                    '<div class="meta-item unlocked"><b>最高反应连击</b>×' + gb.maxReactionCombo + '</div>' +
+                    '<div class="meta-item unlocked"><b>最高单局击杀</b>' + gb.maxKills + '</div>' +
+                    '<div class="meta-item unlocked"><b>最快通关</b>' + (gb.fastestClear ? formatTime(gb.fastestClear) : '尚未通关') + '</div>' +
+                    '</div>' +
+                    '<div class="meta-section-title">累计统计（零数值影响）</div>' +
+                    '<div class="meta-grid">' +
+                    '<div class="meta-item"><b>总局数</b>' + st.totalRuns + '</div>' +
+                    '<div class="meta-item"><b>累计击杀</b>' + st.totalKills + '</div>' +
+                    '<div class="meta-item"><b>累计时长</b>' + formatTime(st.totalTime) + '</div>' +
+                    '<div class="meta-item"><b>首领首杀 / 击败</b>' + Object.keys(st.bossFirstKill).length +
+                        ' / ' + st.totalBossKills + '</div>' +
+                    '<div class="meta-item"><b>反应 / 冲突</b>' + st.reactions + ' / ' + st.conflicts + '</div>' +
+                    '<div class="meta-item"><b>诅咒宝箱 / 遗物</b>' + st.curseChests + ' / ' + st.relicsOpened + '</div>' +
+                    '</div>' +
+                    '<div class="meta-section-title">今日种子 ' + SR.Meta.todayKey() + '</div>' +
+                    '<div class="meta-item">' + (daily ? '今日最佳：' + formatTime(daily.bestTime) +
+                        ' · Lv.' + daily.bestLevel + ' · 击杀 ' + daily.maxKills +
+                        (daily.cleared ? ' · 已通关' : '') : '今日尚无记录') + '</div>' +
+                    '<div class="meta-section-title">角色 × 地图个人最佳（时间 / 等级）</div>' +
+                    '<div class="meta-body"><table class="meta-table"><tr><th>角色</th>' +
+                    C.dungeon.mapOrder.map(function (th) {
+                        return '<th>' + C.dungeon.themes[th].name + '</th>';
+                    }).join('') + '</tr>' + rows + '</table></div>';
+            }
+            const btn = $('clearMetaBtn');
+            btn.classList.toggle('confirm', this.clearMetaArmed);
+            btn.textContent = this.clearMetaArmed ? '再次点击确认清空' : '清空本地记录';
+        }
+
+        clearLocalMeta() {
+            if (!this.clearMetaArmed) {
+                this.clearMetaArmed = true;
+                this.renderMetaPanel();
+                clearTimeout(this._clearMetaTimer);
+                this._clearMetaTimer = setTimeout(() => {
+                    this.clearMetaArmed = false;
+                    if (!$('metaPanel').classList.contains('hidden')) this.renderMetaPanel();
+                }, 5000);
+                return;
+            }
+            this.clearMetaArmed = false;
+            clearTimeout(this._clearMetaTimer);
+            SR.Meta && SR.Meta.clear();
+            this.renderMetaPanel();
+            this.refreshDailyHint();
+        }
+
         continueSnapshot() {
-            const data = SR.Game && SR.Game.loadSnapshot ? SR.Game.loadSnapshot() : null;
+            const data = SR.Platform ? SR.Platform.loadSnapshot() : null;
             if (!data) { this.refreshContinueBtn(); return; }
             const g = new SR.Game({
                 seed: data.seedText, characterId: data.characterId,
@@ -288,6 +453,26 @@ window.SR = window.SR || {};
 
         bindMenu() {
             $('continueBtn').addEventListener('click', () => this.continueSnapshot());
+            $('dailySeedBtn').addEventListener('click', () => {
+                const key = SR.Meta ? SR.Meta.todayKey() : 'D-20261227';
+                $('seedInput').value = key;
+                this.refreshDailyHint();
+            });
+            $('metaBtn').addEventListener('click', () => this.openMetaPanel());
+            $('closeMetaBtn').addEventListener('click', () => $('metaPanel').classList.add('hidden'));
+            $('metaTabs').addEventListener('click', (e) => {
+                const btn = e.target.closest('.meta-tab');
+                if (!btn) return;
+                this.metaTab = btn.getAttribute('data-tab');
+                this.renderMetaPanel();
+            });
+            $('metaBody').addEventListener('click', (e) => {
+                const btn = e.target.closest('.meta-subtab');
+                if (!btn) return;
+                this.metaCodexCat = btn.getAttribute('data-cat');
+                this.renderMetaPanel();
+            });
+            $('clearMetaBtn').addEventListener('click', () => this.clearLocalMeta());
             $('randomSeedBtn').addEventListener('click', () => {
                 $('seedInput').value = String(Math.floor(Math.random() * 99999999));
             });
@@ -309,6 +494,35 @@ window.SR = window.SR || {};
                 this.showScreen('menu');
                 SR.SFX && SR.SFX.setMusicMode && SR.SFX.setMusicMode('menu');
                 this.refreshContinueBtn();
+                this.refreshDailyHint();
+            });
+            $('copyResultBtn').addEventListener('click', () => this.copyResultText());
+            $('shareCardBtn').addEventListener('click', () => this.openShareModal());
+            $('shareCloseBtn').addEventListener('click', () => $('shareModal').classList.add('hidden'));
+            $('shareDownloadBtn').addEventListener('click', () => {
+                if (!this.shareCanvas) return;
+                try {
+                    const link = document.createElement('a');
+                    const seed = this.game ? this.game.seedText : 'run';
+                    link.download = '星辉回廊-战绩-' + seed + '.png';
+                    link.href = this.shareCanvas.toDataURL('image/png');
+                    link.click();
+                } catch (_) {}
+            });
+            $('shareCopyBtn').addEventListener('click', () => {
+                if (!this.shareCanvas || typeof ClipboardItem === 'undefined' ||
+                    !navigator.clipboard || !navigator.clipboard.write) return;
+                try {
+                    this.shareCanvas.toBlob(function (blob) {
+                        if (!blob) return;
+                        navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+                            .then(function () {
+                                const btn = $('shareCopyBtn');
+                                btn.textContent = '已复制 ✓';
+                                setTimeout(function () { btn.textContent = '复制图片'; }, 1800);
+                            }).catch(function () {});
+                    }, 'image/png');
+                } catch (_) {}
             });
             $('sameSeedBtn').addEventListener('click', () => {
                 const seed = $('restartSeed').value.trim() || (this.game ? this.game.seedText : '20261226');
@@ -322,7 +536,7 @@ window.SR = window.SR || {};
         }
 
         startGame(seed, characterId, themeId, mode) {
-            SR.Game && SR.Game.clearSnapshot && SR.Game.clearSnapshot();
+            SR.Platform && SR.Platform.clearSnapshot();
             this.selectedChar = characterId;
             this.selectedTheme = themeId;
             this.selectedMode = mode || C.characters.find(function (c) { return c.id === characterId; }).attackType;
@@ -543,7 +757,7 @@ window.SR = window.SR || {};
             });
             $('saveExitBtn').addEventListener('click', () => {
                 if (!this.game) return;
-                if (SR.Game.saveSnapshot(this.game)) {
+                if (SR.Platform.saveSnapshot(this.game)) {
                     this.game = null;
                     this.showScreen('menu');
                     SR.SFX && SR.SFX.setMusicMode && SR.SFX.setMusicMode('menu');
@@ -833,6 +1047,223 @@ window.SR = window.SR || {};
                 })() + '</b></div>' +
                 '<div>单法术契约：<b>' + (r.contract ? '已解锁' : '未解锁') + '</b> · 种子：<b>' + r.seed + '</b></div>';
             $('restartSeed').value = r.seed;
+            this.lastResultSummary = r;
+            const dailyEl = $('resultDaily');
+            if (r.dailyBest) {
+                const b = r.dailyBest;
+                dailyEl.textContent = '每日种子 ' + r.seed + ' · 今日最佳：' + formatTime(b.bestTime) +
+                    ' · Lv.' + b.bestLevel + ' · 击杀 ' + b.maxKills +
+                    (b.cleared ? ' · 已通关' : '') + (r.isNewDailyBest ? '（本局刷新 🎉）' : '');
+                dailyEl.classList.remove('hidden');
+            } else dailyEl.classList.add('hidden');
+            const achEl = $('resultAchievements');
+            if (r.newAchievements && r.newAchievements.length) {
+                const names = r.newAchievements.map(function (id) {
+                    const a = SR.Meta && SR.Meta.ACHIEVEMENTS.find(function (x) { return x.id === id; });
+                    return a ? '🏆 ' + a.name : id;
+                });
+                achEl.textContent = '本局新解锁成就（零数值奖励）：' + names.join(' · ');
+                achEl.classList.remove('hidden');
+            } else achEl.classList.add('hidden');
+        }
+
+        buildResultText(g, r) {
+            const elText = r.elements.map(function (id) {
+                return SR.ELEMENTS[id].name;
+            }).join('·') || '无';
+            const fusText = r.fusions.map(function (id) {
+                const f = SR.fusionFor(id);
+                return f ? f.name : id;
+            }).join('·') || '无';
+            let sigText = '未选择';
+            for (const key of Object.keys(C.signatureCards)) {
+                const s = C.signatureCards[key].find(function (x) { return x.id === r.signatureChoice; });
+                if (s) { sigText = s.name; break; }
+            }
+            const d = new Date();
+            const date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') +
+                '-' + String(d.getDate()).padStart(2, '0');
+            return [
+                '【星辉回廊】战绩分享',
+                '角色：' + r.character + ' ｜ 地图：' + r.theme + '（难度 ×' + g.mapDifficulty().toFixed(2) + '）',
+                '种子：#' + r.seed + (/^D-\d{8}$/.test(r.seed) ? '（每日种子）' : ''),
+                '结果：' + (r.cleared ? '通关结算' : '阵亡 · ' + r.causeOfDeath) + ' ｜ 存活：' + formatTime(r.time),
+                '等级：Lv.' + r.level + '（技能 Lv.' + r.spellLevel + '） ｜ 击杀：' + r.kills +
+                    ' ｜ DPS：' + r.dps.toFixed(1),
+                '最高反应连击：×' + r.maxReactionCombo + ' ｜ 击败首领：' + r.clearedBosses + '/' + C.progression.stages,
+                '构筑：元素 ' + elText + ' ｜ 融合 ' + fusText +
+                    ' ｜ 遗物 ' + (r.relics.map(function (x) { return x.name; }).join('、') || '无') +
+                    ' ｜ 流派 ' + sigText + (r.contract ? ' ｜ 单法术契约' : ''),
+                '日期：' + date,
+            ].join('\n');
+        }
+
+        copyResultText() {
+            const g = this.game;
+            if (!g) return;
+            const text = this.buildResultText(g, this.lastResultSummary || g.resultSummary());
+            const done = () => {
+                const btn = $('copyResultBtn');
+                btn.textContent = '已复制 ✓';
+                clearTimeout(this._copyTimer);
+                this._copyTimer = setTimeout(function () { btn.textContent = '复制战绩'; }, 1800);
+            };
+            const fallback = () => {
+                try {
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.setAttribute('readonly', '');
+                    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    const ok = document.execCommand && document.execCommand('copy');
+                    document.body.removeChild(ta);
+                    if (ok) done();
+                    else this.showCopyFallback(text);
+                } catch (_) { this.showCopyFallback(text); }
+            };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(done).catch(fallback);
+            } else fallback();
+        }
+
+        showCopyFallback(text) {
+            const btn = $('copyResultBtn');
+            btn.textContent = '请手动复制';
+            clearTimeout(this._copyTimer);
+            this._copyTimer = setTimeout(function () { btn.textContent = '复制战绩'; }, 2600);
+            try { window.prompt('复制战绩文本：', text); } catch (_) {}
+        }
+
+        drawShareCard(g, r, canvas) {
+            const ctx = canvas.getContext('2d');
+            const W = canvas.width, H = canvas.height;
+            const INK = '#251b3d';
+            const font = '"PingFang SC", "Microsoft YaHei", sans-serif';
+            const roundRect = function (x, y, w, h, rad) {
+                ctx.beginPath();
+                ctx.moveTo(x + rad, y);
+                ctx.arcTo(x + w, y, x + w, y + h, rad);
+                ctx.arcTo(x + w, y + h, x, y + h, rad);
+                ctx.arcTo(x, y + h, x, y, rad);
+                ctx.arcTo(x, y, x + w, y, rad);
+                ctx.closePath();
+            };
+            const block = function (x, y, w, h, fill, border) {
+                roundRect(x, y, w, h, 22);
+                ctx.fillStyle = fill || '#fffdf9';
+                ctx.fill();
+                ctx.strokeStyle = border || INK;
+                ctx.lineWidth = 4;
+                ctx.stroke();
+            };
+            const text = function (s, x, y, size, color, align, weight) {
+                ctx.fillStyle = color || INK;
+                ctx.font = (weight || '800') + ' ' + size + 'px ' + font;
+                ctx.textAlign = align || 'left';
+                ctx.fillText(String(s), x, y);
+            };
+
+            // 背景：赛璐璐渐变 + 星轨纹样
+            const bg = ctx.createLinearGradient(0, 0, W, H);
+            bg.addColorStop(0, '#f7f0ff');
+            bg.addColorStop(0.55, '#e9e5ff');
+            bg.addColorStop(1, '#ffe8f1');
+            ctx.fillStyle = bg;
+            ctx.fillRect(0, 0, W, H);
+            ctx.save();
+            ctx.strokeStyle = 'rgba(139, 124, 246, 0.18)';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([14, 12]);
+            for (let i = 0; i < 4; ++i) {
+                ctx.beginPath(); ctx.arc(W * 0.82, 210, 110 + i * 70, 0, Math.PI * 2); ctx.stroke();
+            }
+            ctx.setLineDash([]);
+            ctx.restore();
+            for (let i = 0; i < 22; ++i) {
+                const sx = (i * 173 + 67) % W;
+                const sy = (i * 241 + 111) % H;
+                const sr = 3 + (i % 3) * 2;
+                ctx.fillStyle = i % 3 === 0 ? '#ffd54f' : '#b6a6f5';
+                ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fill();
+            }
+            block(24, 24, W - 48, H - 48, 'rgba(255,253,249,0.9)', INK);
+
+            // 顶部标题与角色立绘
+            text('星辉回廊', 64, 124, 72, '#5b4bc4', 'left', '900');
+            text('STARLIGHT CORRIDOR · 战绩卡片', 68, 166, 22, '#9a8dc9', 'left', '700');
+            ctx.save();
+            ctx.translate(742, 176);
+            ctx.scale(2.3, 2.3);
+            SR.Sprites.drawPlayer(ctx, 0, 0, g.character.id, -0.35, 0.4, {});
+            ctx.restore();
+
+            block(64, 206, 620, 116, '#f2ecff', '#b6a6f5');
+            text(g.character.name + ' · ' + g.character.title, 88, 252, 30, INK);
+            text('地图：' + g.theme.name + '（难度 ×' + g.mapDifficulty().toFixed(2) + '）', 88, 294, 22, '#6b628a', 'left', '700');
+
+            // 种子与结果条
+            const isDaily = /^D-\d{8}$/.test(r.seed);
+            block(64, 342, 772, 86, isDaily ? '#fff6dc' : '#f2ecff', isDaily ? '#ffbe4f' : '#b6a6f5');
+            text('种子 #' + r.seed + (isDaily ? '  ·  每日种子' : ''), 88, 382, 24, '#6c4dd6');
+            text(r.cleared ? '✦ 通关结算' : '阵亡 · ' + r.causeOfDeath, 88, 414, 22,
+                r.cleared ? '#2e9e6b' : '#c94b75', 'left', '800');
+
+            // 核心成绩 2 × 3
+            const tiles = [
+                ['存活时间', formatTime(r.time)],
+                ['等级', 'Lv.' + r.level + ' / 技能 Lv.' + r.spellLevel],
+                ['击败敌人', String(r.kills)],
+                ['DPS', r.dps.toFixed(1)],
+                ['最高反应连击', '×' + r.maxReactionCombo],
+                ['击败首领', r.clearedBosses + ' / ' + C.progression.stages],
+            ];
+            tiles.forEach(function (t, i) {
+                const x = 64 + (i % 2) * 396;
+                const y = 448 + Math.floor(i / 2) * 118;
+                block(x, y, 376, 100, '#fffdf9', '#d8d0f2');
+                text(t[0], x + 22, y + 38, 20, '#8b7ca8', 'left', '700');
+                text(t[1], x + 22, y + 78, 32, INK, 'left', '900');
+            });
+
+            // 构筑标签
+            block(64, 812, 772, 244, '#fff6fb', '#ffb3c6');
+            text('本局构筑', 90, 854, 26, '#c94b75');
+            const elText = r.elements.map(function (id) { return SR.ELEMENTS[id].name; }).join(' · ') || '无';
+            const fusText = r.fusions.map(function (id) {
+                const f = SR.fusionFor(id); return f ? f.name : id;
+            }).join(' · ') || '无';
+            let sigText = '未选择';
+            for (const key of Object.keys(C.signatureCards)) {
+                const s = C.signatureCards[key].find(function (x) { return x.id === r.signatureChoice; });
+                if (s) { sigText = s.name; break; }
+            }
+            const lines = [
+                '元素：' + elText + '   融合：' + fusText,
+                '遗物：' + (r.relics.map(function (x) { return x.name; }).join('、') || '无'),
+                '专属流派：' + sigText + (r.contract ? '   单法术契约：已解锁' : ''),
+                '属性卡：' + r.cards.length + ' 张   任务完成：' + r.questsCompleted,
+            ];
+            lines.forEach(function (line, i) { text(line, 90, 902 + i * 36, 20, INK, 'left', '700'); });
+
+            const d = new Date();
+            const date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') +
+                '-' + String(d.getDate()).padStart(2, '0');
+            text(date + (isDaily ? '  ·  ' + r.seed + ' 每日挑战' : '') +
+                '  ·  死亡完全归零 / 零局外数值成长', W / 2, 1112, 20, '#8b7ca8', 'center', '700');
+        }
+
+        openShareModal() {
+            const g = this.game;
+            if (!g) return;
+            const r = this.lastResultSummary || g.resultSummary();
+            const src = $('sharePreview');
+            this.drawShareCard(g, r, src);
+            this.shareCanvas = src;
+            const copyBtn = $('shareCopyBtn');
+            const canCopy = typeof ClipboardItem !== 'undefined' && navigator.clipboard && navigator.clipboard.write;
+            copyBtn.classList.toggle('hidden', !canCopy);
+            $('shareModal').classList.remove('hidden');
         }
 
         syncHUD() {
@@ -977,7 +1408,7 @@ window.SR = window.SR || {};
             else banner.classList.add('hidden');
             const toast = $('eventToast');
             if (g.notice) { toast.textContent = g.notice; toast.classList.remove('hidden'); }
-            else toast.classList.add('hidden');
+            else if (!this.toastLocked) toast.classList.add('hidden');
 
             const pendingEl = $('pendingBtn');
             if (g.phase === 'playing' && g.pendingChoices.length) {

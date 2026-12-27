@@ -758,3 +758,63 @@ kbd {
     .mobile-ui .combo-hud { bottom: 116px; }
     .mobile-ui .curse-hud { bottom: 152px; }
 }
+
+/* ---------- 局外记录层：图鉴 / 成就 / 记录 ---------- */
+.menu-screen { position: relative; }
+#metaPanel { z-index: 30; padding: 16px; }
+.meta-card { max-height: 88vh; overflow-y: auto; }
+.meta-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.meta-tab {
+    padding: 7px 15px; border-radius: 999px; border: 2px solid var(--border);
+    background: #fff; font: 800 12px inherit; color: var(--ink-soft); cursor: pointer;
+}
+.meta-tab.active { background: linear-gradient(135deg, #8b7cf6, #ff8fab); color: #fff; border-color: #6c5ce7; }
+.meta-body { max-height: 56vh; overflow-y: auto; padding-right: 4px; }
+.meta-subtabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.meta-subtab {
+    padding: 4px 10px; border-radius: 999px; border: 1.5px solid var(--border);
+    background: #f8f5ff; font: 700 11px inherit; color: var(--ink); cursor: pointer;
+}
+.meta-subtab.active { background: #ffe6ee; border-color: #ff8fab; color: #c94b75; }
+.meta-progress { font-size: 12px; font-weight: 800; color: #7b5cd6; margin-bottom: 10px; }
+.meta-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+.meta-item {
+    padding: 9px 11px; border-radius: 11px; border: 1.5px solid var(--border);
+    background: #fffdf9; font-size: 11px; color: var(--ink-soft); line-height: 1.45;
+}
+.meta-item.unlocked { border-color: #b6a6f5; background: #f6f2ff; }
+.meta-item b { display: block; font-size: 12px; color: var(--ink); margin-bottom: 2px; }
+.meta-item.locked b { color: #a99fc4; letter-spacing: 2px; }
+.meta-ach { display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px; border-radius: 11px;
+    border: 1.5px solid var(--border); background: #fffdf9; margin-bottom: 7px; font-size: 11px; }
+.meta-ach.done { border-color: #ffbe4f; background: #fff9e8; }
+.meta-ach-icon { font-size: 17px; line-height: 1.2; flex: none; }
+.meta-ach b { display: block; font-size: 12px; color: var(--ink); }
+.meta-section-title { font-size: 12px; font-weight: 800; color: #7b5cd6; margin: 12px 0 6px; }
+.meta-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.meta-table th, .meta-table td { border-bottom: 1px solid #ece7f8; padding: 6px 5px; text-align: left; }
+.meta-table th { color: var(--ink-soft); font-weight: 800; }
+.btn.danger { border-color: #ff9fb1; color: #c94b75; }
+.btn.danger.confirm { background: #ffe6ee; border-color: #ff5d73; color: #b4234a; }
+
+/* ---------- 结算：每日最佳 / 新成就 / 分享 ---------- */
+.result-daily, .result-achievements {
+    margin: 10px auto 0; max-width: 920px; padding: 8px 14px; border-radius: 12px;
+    font-size: 12px; font-weight: 800; border: 1.5px solid #ffd54f; background: #fff8e2; color: #9a6200;
+}
+.result-achievements { border-color: #b6a6f5; background: #f5f0ff; color: #6c4dd6; }
+.result-footer { flex-wrap: wrap; justify-content: center; gap: 10px; }
+#shareModal { z-index: 40; }
+.share-modal-card { max-height: 92vh; overflow-y: auto; text-align: center; }
+.share-preview {
+    display: block; margin: 10px auto; width: min(300px, 74vw); height: auto;
+    border: 2px solid var(--ink); border-radius: 14px; box-shadow: var(--shadow);
+}
+@media (max-width: 600px) {
+    .meta-card { max-height: 90vh; padding: 12px; }
+    .meta-body { max-height: 48vh; }
+    .meta-grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
+    .menu-actions { justify-content: flex-start; }
+    .result-footer .seed-row { width: 100%; justify-content: center; }
+    .result-footer .btn { font-size: 12px; padding: 8px 12px; }
+}

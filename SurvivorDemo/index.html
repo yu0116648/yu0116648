@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>星辉回廊 · 二次元卡牌 Roguelike Demo</title>
-    <link rel="stylesheet" href="styles.css?v=45">
+    <link rel="stylesheet" href="styles.css?v=46">
 </head>
 <body>
 <div id="app">
@@ -35,10 +35,11 @@
                     <h2 class="block-title"><span>04</span> 世界种子</h2>
                     <div class="seed-row">
                         <input id="seedInput" type="text" maxlength="24" value="20261226" aria-label="世界种子">
+                        <button id="dailySeedBtn" class="btn ghost">每日种子</button>
                         <button id="randomSeedBtn" class="btn ghost">随机种子</button>
                         <button id="randomCharBtn" class="btn ghost">随机角色</button>
                     </div>
-                    <p class="hint">同角色 + 攻击类型 + 种子，复现同一首领抽取、任务、卡牌与地图。</p>
+                    <p class="hint">同角色 + 攻击类型 + 种子，复现同一首领抽取、任务、卡牌与地图。<span id="dailyHint"></span></p>
                 </div>
             </div>
 
@@ -48,13 +49,33 @@
                     <span class="pill">白 / 蓝 / 紫 / 红卡牌 · 角色专属流派</span>
                     <span class="pill">3 / 8 / 14 分钟三首领 · 10 首领池</span>
                     <span class="pill">3 / 10 级元素三选 · 6 / 12 级融合</span>
-                    <span class="pill">无局外成长 · 无读档</span>
+                    <span class="pill">无局外数值成长 · 局外仅记录图鉴 / 成就 / 最佳</span>
                 </div>
                 <div class="menu-actions">
+                    <button id="metaBtn" class="btn ghost">图鉴 / 成就 / 记录</button>
                     <button id="continueBtn" class="btn ghost big hidden">继续上次进度</button>
                     <button id="startBtn" class="btn primary big">开始新游戏 <span>→</span></button>
                 </div>
             </footer>
+        </div>
+
+        <!-- 局外记录面板：图鉴 / 成就 / 个人最佳与统计（零数值影响） -->
+        <div id="metaPanel" class="overlay-panel hidden">
+            <div class="panel-card wide meta-card">
+                <div class="panel-eyebrow">CODEX · ACHIEVEMENTS · RECORDS · NO STAT BONUS</div>
+                <h2>图鉴 / 成就 / 记录</h2>
+                <p class="panel-desc">仅用于回顾与统计，不提供任何属性加成、掉落权重或内容解锁；死亡单局仍完全归零。</p>
+                <div id="metaTabs" class="meta-tabs">
+                    <button class="meta-tab active" data-tab="codex" type="button">图鉴</button>
+                    <button class="meta-tab" data-tab="achievements" type="button">成就</button>
+                    <button class="meta-tab" data-tab="records" type="button">记录</button>
+                </div>
+                <div id="metaBody" class="meta-body"></div>
+                <div class="panel-actions">
+                    <button id="clearMetaBtn" class="btn ghost danger">清空本地记录</button>
+                    <button id="closeMetaBtn" class="btn primary">关闭</button>
+                </div>
+            </div>
         </div>
     </section>
 
@@ -283,6 +304,8 @@
                 <p id="resultSub" class="subtitle"></p>
             </div>
             <div id="resultStats" class="result-stats"></div>
+            <div id="resultDaily" class="result-daily hidden"></div>
+            <div id="resultAchievements" class="result-achievements hidden"></div>
             <div class="result-columns">
                 <div class="result-box">
                     <h3>承伤与输出来源</h3>
@@ -299,21 +322,39 @@
                     <button id="sameSeedBtn" class="btn ghost">同种子重开</button>
                     <button id="newSeedBtn" class="btn ghost">新种子重开</button>
                 </div>
+                <button id="copyResultBtn" class="btn ghost">复制战绩</button>
+                <button id="shareCardBtn" class="btn ghost">生成分享图</button>
                 <button id="backMenuBtn" class="btn primary">返回菜单</button>
             </div>
-            <p class="disclaimer">死亡或通关后立即清除暂停快照；等级、属性卡、元素、融合与局内增益全部清空，本 Demo 不提供读档、复活或任何永久属性。</p>
+            <p class="disclaimer">死亡或通关后立即清除暂停快照；等级、属性卡、元素、融合与局内增益全部清空，本 Demo 不提供读档、复活或任何永久属性。图鉴 / 成就 / 个人最佳仅本地记录，零数值影响。</p>
         </div>
     </section>
+
+    <!-- 战绩分享图预览 -->
+    <div id="shareModal" class="overlay-panel hidden">
+        <div class="panel-card share-modal-card">
+            <div class="panel-eyebrow">SHARE CARD · 900 × 1200</div>
+            <h2>战绩分享图</h2>
+            <canvas id="sharePreview" class="share-preview" width="900" height="1200"></canvas>
+            <div class="panel-actions">
+                <button id="shareDownloadBtn" class="btn primary">下载 PNG</button>
+                <button id="shareCopyBtn" class="btn ghost">复制图片</button>
+                <button id="shareCloseBtn" class="btn ghost">关闭</button>
+            </div>
+        </div>
+    </div>
 </div>
 
-<script defer src="src/config.js?v=45"></script>
-<script defer src="src/rng.js?v=45"></script>
-<script defer src="src/sprites.js?v=45"></script>
-<script defer src="src/types.js?v=45"></script>
-<script defer src="src/audio.js?v=45"></script>
-<script defer src="src/engine.js?v=45"></script>
-<script defer src="src/renderer.js?v=45"></script>
-<script defer src="src/ui.js?v=45"></script>
-<script defer src="src/main.js?v=45"></script>
+<script defer src="src/config.js?v=46"></script>
+<script defer src="src/rng.js?v=46"></script>
+<script defer src="src/sprites.js?v=46"></script>
+<script defer src="src/types.js?v=46"></script>
+<script defer src="src/audio.js?v=46"></script>
+<script defer src="src/meta.js?v=46"></script>
+<script defer src="src/platform.js?v=46"></script>
+<script defer src="src/engine.js?v=46"></script>
+<script defer src="src/renderer.js?v=46"></script>
+<script defer src="src/ui.js?v=46"></script>
+<script defer src="src/main.js?v=46"></script>
 </body>
 </html>

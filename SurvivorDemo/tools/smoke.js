@@ -10,11 +10,13 @@ global.localStorage = {
     removeItem: (k) => { delete store[k]; },
 };
 const src = path.join(__dirname, '..', 'src');
-for (const file of ['config.js', 'rng.js', 'sprites.js', 'types.js', 'engine.js']) {
+for (const file of ['config.js', 'rng.js', 'sprites.js', 'types.js',
+    'meta.js', 'platform.js', 'engine.js']) {
     // eslint-disable-next-line no-eval
     eval(fs.readFileSync(path.join(src, file), 'utf8'));
 }
 SR.SFX = new Proxy({}, { get: function () { return function () {}; } });
+SR.Platform.init();
 
 function assert(cond, msg) {
     if (!cond) throw new Error('FAIL: ' + msg);
@@ -772,7 +774,7 @@ assert(/id="continueBtn"/.test(htmlSrc) && /id="saveExitBtn"/.test(htmlSrc) &&
     /id="comboHud"/.test(htmlSrc) && /id="bossTelegraph"/.test(htmlSrc) &&
     /id="curseHud"/.test(htmlSrc), 'menu continue, save-exit, combo, telegraph and curse DOM present');
 assert(/refreshContinueBtn/.test(uiSrc) && /continueSnapshot/.test(uiSrc) &&
-    /Game\.saveSnapshot/.test(uiSrc) && /bossTelegraphFill/.test(uiSrc) &&
+    /Platform\.saveSnapshot/.test(uiSrc) && /bossTelegraphFill/.test(uiSrc) &&
     /comboFill/.test(uiSrc) && /最高反应连击/.test(uiSrc),
     'snapshot, telegraph bar, combo bar and max-combo result wired in UI');
 assert(/reactionFlash/.test(rendererSrc) && /drawBossTelegraph/.test(rendererSrc) &&
@@ -793,4 +795,73 @@ assert(/drawStickerEnemy/.test(spritesSrc) && /assets\//.test(spritesSrc) &&
     /if \(!drawStickerEnemy\(ctx, e\)\)/.test(spritesSrc),
     'enemy renderer uses sticker textures with vector fallback');
 
-console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites / reaction-combo / boss-telegraph / dash-phasing / cursed-chest / pause-snapshot / sticker-monster-art');
+// 9g. 局外记录层 / 每日种子 / 平台适配层（零数值影响）
+assert(SR.Meta.KEY === 'sr_starlight_corridor_meta' &&
+    SR.Game.SNAPSHOT_KEY === 'sr_starlight_corridor_snapshot' &&
+    SR.Meta.KEY !== SR.Game.SNAPSHOT_KEY, 'meta and snapshot use separate localStorage keys');
+assert(SR.Meta.ACHIEVEMENTS.length >= 12 && SR.Meta.ACHIEVEMENTS.length <= 15,
+    '12-15 zero-reward achievements');
+SR.Meta.clear();
+assert(SR.Meta.recordCodex('boss', 'cyclops_shaman') &&
+    !SR.Meta.recordCodex('boss', 'cyclops_shaman'), 'codex dedupes ids');
+assert(SR.Platform.unlockAchievement('cursed_chest') &&
+    !SR.Platform.unlockAchievement('cursed_chest'), 'achievement unlocks only once');
+assert(SR.Meta.get().achievements.indexOf('cursed_chest') >= 0,
+    'web platform adapter forwards achievements to meta');
+SR.Platform.setStat('reactions', 3);
+assert(SR.Meta.get().stats.reactions === 3, 'web platform adapter forwards stats to meta');
+store[SR.Meta.KEY] = '{corrupted';
+SR.Meta.init();
+assert(SR.Meta.get().achievements.length === 0 && SR.Meta.get().stats.totalRuns === 0,
+    'corrupted meta resets safely');
+const dMorning = new Date(2026, 11, 27, 9, 0, 0);
+const dLate = new Date(2026, 11, 27, 23, 59, 0);
+const dNext = new Date(2026, 11, 28, 0, 1, 0);
+assert(SR.Meta.dailyKey(dMorning) === 'D-20261227' &&
+    SR.Meta.dailyKey(dLate) === 'D-20261227' &&
+    SR.Meta.dailyKey(dNext) === 'D-20261228',
+    'daily seed stable within a local day and changes across days');
+const ds = 'D-20261227';
+const dRun = new SR.Game({ seed: ds, characterId: 'reginald', themeId: 'hall' });
+dRun.runTime = 120; dRun.player.level = 5; dRun.statsRuntime.kills = 30;
+dRun.finishRun(false);
+assert(SR.Meta.getDailyBest(ds).bestTime === 120 && SR.Meta.getDailyBest('D-20261228') === null,
+    'daily best recorded and isolated by date');
+const dRun2 = new SR.Game({ seed: ds, characterId: 'reginald', themeId: 'hall' });
+dRun2.runTime = 60; dRun2.statsRuntime.kills = 10;
+dRun2.finishRun(false);
+const dSummary = dRun2.resultSummary();
+assert(SR.Meta.getDailyBest(ds).bestTime === 120 && dSummary.dailyBest.bestTime === 120 &&
+    SR.Meta.get().achievements.indexOf('daily_challenge') >= 0,
+    'daily best keeps best attempt and settlement exposes daily best');
+SR.Meta.clear();
+const mg = new SR.Game({ seed: 'meta-snapshot', characterId: 'reginald', themeId: 'hall' });
+mg.startBoss();
+assert(mg.metaRunInfo === undefined && SR.Platform.saveSnapshot(mg) &&
+    !!SR.Platform.loadSnapshot(), 'platform snapshot save/load works');
+SR.Meta.recordCodex('relic', 'star_charm');
+SR.Platform.setStat('curseChests', 1);
+mg.finishRun(false);
+assert(SR.Platform.loadSnapshot() === null && SR.Meta.get().codex.relic.indexOf('star_charm') >= 0 &&
+    SR.Meta.get().stats.curseChests === 1,
+    'death clears snapshot while meta codex/achievements/best/stats persist');
+const freshWithMeta = new SR.Game({ seed: 'zero-impact', characterId: 'reginald', themeId: 'hall' });
+SR.Meta.clear();
+const freshNoMeta = new SR.Game({ seed: 'zero-impact', characterId: 'reginald', themeId: 'hall' });
+assert(JSON.stringify(freshWithMeta.stats) === JSON.stringify(freshNoMeta.stats) &&
+    freshWithMeta.player.maxHp === freshNoMeta.player.maxHp &&
+    freshWithMeta.player.xp === freshNoMeta.player.xp &&
+    JSON.stringify(freshWithMeta.character) === JSON.stringify(freshNoMeta.character),
+    'meta progression has zero numerical impact on combat');
+assert(C.ROOM_TYPES && Object.keys(C.ROOM_TYPES).length === 3 &&
+    /metaCodex\('room'/.test(engineSrc) && /metaCodex\('boss'/.test(engineSrc) &&
+    /SR\.Platform && SR\.Platform\.clearSnapshot/.test(engineSrc),
+    'engine records codex from config ids and uses platform for snapshots');
+const htmlSrc2 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+assert(/src\/meta\.js\?v=46/.test(htmlSrc2) && /src\/platform\.js\?v=46/.test(htmlSrc2) &&
+    /id="metaBtn"/.test(htmlSrc2) && /id="dailySeedBtn"/.test(htmlSrc2) &&
+    /id="copyResultBtn"/.test(htmlSrc2) && /id="shareCardBtn"/.test(htmlSrc2) &&
+    /id="shareModal"/.test(htmlSrc2),
+    'meta/platform scripts and UI entries wired with v=46');
+
+console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites / reaction-combo / boss-telegraph / dash-phasing / cursed-chest / pause-snapshot / sticker-monster-art / meta-codex-achievements / daily-seed / share-card / platform-adapter');
