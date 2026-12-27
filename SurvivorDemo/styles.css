@@ -613,3 +613,100 @@ kbd {
     .overlay-panel { position: fixed; inset: 0; z-index: 20; }
     .upgrade-cards { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------- 手机端触控适配（仅触屏设备加 .mobile-ui，桌面完全隐藏） ---------- */
+.touch-only, .touch-controls { display: none; }
+.stage-line { display: flex; align-items: center; gap: 6px; }
+.stage-line .stage-main { flex: 1; min-width: 0; }
+
+.mobile-ui .touch-only { display: inline-flex; }
+.mobile-ui .touch-controls { display: block; position: absolute; inset: 0; z-index: 7; pointer-events: none; }
+.mobile-ui .game-screen { padding: 0; }
+.mobile-ui .game-layout { display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-height: 100dvh; gap: 0; padding: 0; }
+.mobile-ui .game-main { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.mobile-ui .hud-top { grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px; }
+.mobile-ui .hud-card { padding: 6px 8px; border-radius: 11px; }
+.mobile-ui .build-hud, .mobile-ui .hud-bottom { display: none; }
+.mobile-ui .hud-name { font-size: 11px; }
+.mobile-ui .hud-sub, .mobile-ui .stage-main, .mobile-ui .stage-sub { font-size: 10px; }
+.mobile-ui .bar { height: 18px; }
+.mobile-ui .bar span { font-size: 10px; line-height: 18px; }
+.mobile-ui .bar-label { font-size: 10px; }
+.mobile-ui .event-progress { font-size: 10px; }
+.mobile-ui .arena-wrap { flex: 1; min-height: 0; border-radius: 0; border: 0; box-shadow: none; }
+.mobile-ui #canvas { width: 100%; height: 100%; aspect-ratio: auto; }
+.mobile-ui .boss-hud { top: 6px; width: min(320px, 62%); padding: 5px 8px; }
+.mobile-ui .boss-name { font-size: 11px; }
+.mobile-ui .boss-mechanic { display: none; }
+.mobile-ui .pending-float { top: 100px; right: 8px; padding: 6px 9px; z-index: 9; }
+.mobile-ui .pending-icon { width: 26px; height: 26px; font-size: 15px; }
+.mobile-ui .pending-text b { font-size: 11px; }
+.mobile-ui .pending-text small { font-size: 9px; }
+.mobile-ui .banner { font-size: 12px; padding: 6px 12px; top: 22%; max-width: 90%; white-space: normal; text-align: center; }
+.mobile-ui .event-toast { bottom: 128px; font-size: 10px; }
+
+.joystick {
+    position: absolute; left: 16px; bottom: 18px;
+    width: 118px; height: 118px; border-radius: 50%;
+    pointer-events: auto; touch-action: none;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.35), rgba(125, 106, 209, 0.16));
+    border: 2px solid rgba(103, 84, 180, 0.55);
+    box-shadow: 0 6px 20px rgba(60, 40, 110, 0.16), inset 0 0 18px rgba(255, 255, 255, 0.5);
+}
+.joystick.active {
+    border-color: rgba(255, 122, 156, 0.9);
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.5), rgba(255, 122, 156, 0.22));
+}
+.joy-base { position: absolute; inset: 14px; border-radius: 50%; border: 1.5px dashed rgba(103, 84, 180, 0.4); }
+.joy-knob {
+    position: absolute; left: 50%; top: 50%; margin: -24px 0 0 -24px;
+    width: 48px; height: 48px; border-radius: 50%; pointer-events: none;
+    background: linear-gradient(135deg, #fff, #e7dcff);
+    border: 3px solid #8b6ae6;
+    box-shadow: 0 4px 14px rgba(80, 50, 150, 0.35);
+}
+.touch-actions {
+    position: absolute; right: 12px; bottom: 16px;
+    display: grid; grid-template-columns: repeat(2, 56px); gap: 8px;
+    pointer-events: auto;
+}
+.touch-btn {
+    width: 56px; height: 56px; border-radius: 50%;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    border: 2px solid #fff;
+    background: linear-gradient(135deg, rgba(255, 253, 249, 0.95), rgba(232, 225, 255, 0.95));
+    box-shadow: 0 5px 14px rgba(60, 40, 110, 0.25);
+    color: var(--ink); font-size: 19px; cursor: pointer; touch-action: manipulation;
+}
+.touch-btn small { font-size: 9px; font-weight: 800; line-height: 1.1; margin-top: 1px; }
+.touch-btn:active { transform: scale(0.94); }
+.touch-btn.off { background: linear-gradient(135deg, #ffe2ea, #ffc2d0); }
+
+.mobile-ui .stat-panel {
+    display: block; position: fixed; top: 0; right: 0; bottom: 0; z-index: 30;
+    width: min(330px, 88vw); border-radius: 0; overflow: auto;
+    transform: translateX(105%); transition: transform 0.22s ease;
+}
+.mobile-ui .game-layout:not(.panel-collapsed) .stat-panel { transform: translateX(0); }
+
+.mobile-ui.pseudo-fullscreen #game { position: fixed; inset: 0; z-index: 40; padding: 0; }
+.mobile-ui.is-fullscreen .hud-top,
+.mobile-ui.pseudo-fullscreen .hud-top {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 8;
+    background: linear-gradient(180deg, rgba(255, 253, 249, 0.94), rgba(255, 253, 249, 0));
+    padding: 6px 10px 14px;
+}
+.mobile-ui.is-fullscreen .stat-panel,
+.mobile-ui.pseudo-fullscreen .stat-panel { display: none !important; }
+.mobile-ui.is-fullscreen .joystick,
+.mobile-ui.pseudo-fullscreen .joystick { left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); }
+.mobile-ui.is-fullscreen .touch-actions,
+.mobile-ui.pseudo-fullscreen .touch-actions { right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); }
+
+@media (max-height: 460px) {
+    .mobile-ui .joystick { width: 96px; height: 96px; left: 10px; bottom: 10px; }
+    .mobile-ui .joy-knob { width: 40px; height: 40px; margin: -20px 0 0 -20px; }
+    .mobile-ui .touch-actions { grid-template-columns: repeat(2, 48px); gap: 6px; right: 10px; bottom: 8px; }
+    .mobile-ui .touch-btn { width: 48px; height: 48px; font-size: 16px; }
+    .mobile-ui .pending-float { top: 56px; }
+}

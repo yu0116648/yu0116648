@@ -11,9 +11,8 @@ window.SR = window.SR || {};
             this.canvas = canvas;
             this.ctx = canvas.getContext('2d');
             this.dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
-            canvas.width = C.canvas.viewWidth * this.dpr;
-            canvas.height = C.canvas.viewHeight * this.dpr;
-            this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+            this.viewW = 0;
+            this.viewH = 0;
             this.time = 0;
             // 固定种子生成柔和石材斑点，无棋盘格
             let s = 20261226;
@@ -35,9 +34,17 @@ window.SR = window.SR || {};
         draw(game, dt) {
             this.time += dt || 0;
             const ctx = this.ctx;
-            const viewW = C.canvas.viewWidth;
-            const viewH = C.canvas.viewHeight;
-            const cam = SR.cameraFor(game);
+            const vp = SR.viewport();
+            const viewW = vp.w;
+            const viewH = vp.h;
+            if (this.viewW !== viewW || this.viewH !== viewH) {
+                this.viewW = viewW;
+                this.viewH = viewH;
+                this.canvas.width = Math.round(viewW * this.dpr);
+                this.canvas.height = Math.round(viewH * this.dpr);
+                ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+            }
+            const cam = SR.cameraFor(game, vp);
             const camX = cam.x;
             const camY = cam.y;
             this.camX = camX;

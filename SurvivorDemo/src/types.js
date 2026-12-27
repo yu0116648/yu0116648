@@ -167,10 +167,20 @@ window.SR = window.SR || {};
         return C.fusion.options.find(function (f) { return f.id === id; }) || null;
     };
 
+    /* 动态视口：桌面默认 1080×640，手机全屏时切换为实际可用屏幕尺寸以放大可视地图 */
+    let viewport = { w: C.canvas.viewWidth, h: C.canvas.viewHeight };
+    SR.setViewport = function (w, h) {
+        viewport = { w: Math.max(240, Math.round(w)), h: Math.max(180, Math.round(h)) };
+    };
+    SR.viewport = function () {
+        return viewport;
+    };
+
     /* 镜头：首领战时将首领与玩家同时纳入视野，避免被顶部 Boss 血条遮挡 */
-    SR.cameraFor = function (game) {
-        const viewW = C.canvas.viewWidth;
-        const viewH = C.canvas.viewHeight;
+    SR.cameraFor = function (game, vp) {
+        vp = vp || SR.viewport();
+        const viewW = vp.w;
+        const viewH = vp.h;
         let fx = game.player.x;
         let fy = game.player.y;
         let yOffset = viewH / 2;

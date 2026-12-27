@@ -537,4 +537,31 @@ assert(JSON.stringify(traceRun('seed-alpha')) !== JSON.stringify(traceRun('seed-
 assert(!!SR.Sprites.drawPlayer && !!SR.Sprites.drawEnemy && !!SR.Sprites.drawBoss &&
     !!SR.Sprites.drawProp && !!SR.Sprites.drawElementGlyph, 'anime sprite models and element glyphs present');
 
-console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / maps / reset / sprites');
+// 9b. 手机端适配：动态视口、摇杆向量、全屏与触控功能键（桌面隐藏）
+SR.setViewport(844, 390);
+assert(SR.viewport().w === 844 && SR.viewport().h === 390,
+    'dynamic viewport resizes for mobile fullscreen');
+const mobileCam = new SR.Game({ seed: 'mobile-cam', characterId: 'reginald', themeId: 'hall' });
+const cam = SR.cameraFor(mobileCam);
+assert(cam.x >= 0 && cam.y >= 0 && cam.x <= C.canvas.roomWidth - 844 &&
+    cam.y <= C.canvas.roomHeight - 390, 'camera clamps to dynamic viewport');
+SR.setViewport(C.canvas.viewWidth, C.canvas.viewHeight);
+const stickGame = new SR.Game({ seed: 'joystick', characterId: 'reginald', themeId: 'hall' });
+stickGame.input.stickX = 1;
+const sx0 = stickGame.player.x;
+stickGame.updatePlayer(0.1);
+assert(stickGame.player.x > sx0 + 10, 'virtual joystick vector moves player');
+const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
+assert(/id="joystick"/.test(htmlSrc) && /id="fullscreenBtn"/.test(htmlSrc) &&
+    /id="touchDashBtn"/.test(htmlSrc) && /id="touchModeBtn"/.test(htmlSrc) &&
+    /id="touchAutoBtn"/.test(htmlSrc) && /id="touchPanelBtn"/.test(htmlSrc) &&
+    /id="touchPauseBtn"/.test(htmlSrc), 'mobile joystick, fullscreen and action buttons present');
+assert(/\.touch-only, \.touch-controls \{ display: none; \}/.test(cssSrc) &&
+    /\.mobile-ui \.touch-controls \{ display: block/.test(cssSrc),
+    'touch controls hidden on desktop and shown only in mobile-ui');
+assert(/requestFullscreen/.test(uiSrc) && /pointer: coarse/.test(uiSrc) &&
+    /syncViewport/.test(uiSrc) && /stickX/.test(uiSrc),
+    'fullscreen toggle, touch detection and viewport sync implemented in UI');
+
+console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites');

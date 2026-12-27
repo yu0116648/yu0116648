@@ -60,7 +60,7 @@ window.SR = window.SR || {};
 
             this.input = {
                 up: false, down: false, left: false, right: false,
-                dash: false, pointerDown: false, aim: null,
+                dash: false, pointerDown: false, aim: null, stickX: 0, stickY: 0,
             };
             this.autoAttack = true;             // 近战自动攻击开关；关闭后按鼠标左键定向攻击
             this.lifestealBudget = maxHp * C.stats.lifestealCardBudget; // 全局吸血累计上限 20% 最大生命
@@ -868,8 +868,8 @@ window.SR = window.SR || {};
             p.recoil = Math.max(0, p.recoil - dt * 4);
             p.dashCd = Math.max(0, p.dashCd - dt);
 
-            let dx = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
-            let dy = (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
+            let dx = (inp.right ? 1 : 0) - (inp.left ? 1 : 0) + (inp.stickX || 0);
+            let dy = (inp.down ? 1 : 0) - (inp.up ? 1 : 0) + (inp.stickY || 0);
             if (dx === 0 && dy === 0 && inp.pointerDown && inp.aim && !this.manualMeleeMode()) {
                 const adx = inp.aim.x - p.x;
                 const ady = inp.aim.y - p.y;

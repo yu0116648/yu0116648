@@ -80,7 +80,10 @@
                     </div>
 
                     <div class="hud-card stage-hud">
-                        <div id="hudFloor" class="stage-main">第 1 层 · 第 1 房</div>
+                        <div class="stage-line">
+                            <div id="hudFloor" class="stage-main">第 1 层 · 第 1 房</div>
+                            <button id="fullscreenBtn" class="btn tiny ghost touch-only" type="button">⛶ 全屏</button>
+                        </div>
                         <div id="hudRoomType" class="stage-sub">⚔ 战斗房</div>
                         <div id="hudQuest" class="event-progress hidden"></div>
                     </div>
@@ -100,8 +103,23 @@
                     </div>
                 </div>
 
-                <div class="arena-wrap">
+                <div id="arena-wrap" class="arena-wrap">
                     <canvas id="canvas" width="1080" height="640" tabindex="0"></canvas>
+
+                    <!-- 手机端触控层：摇杆与功能键，电脑端完全隐藏 -->
+                    <div id="touchControls" class="touch-controls">
+                        <div id="joystick" class="joystick" aria-label="移动摇杆">
+                            <div class="joy-base"></div>
+                            <div id="joyKnob" class="joy-knob"></div>
+                        </div>
+                        <div class="touch-actions">
+                            <button id="touchDashBtn" class="touch-btn" type="button">💨<small>闪避</small></button>
+                            <button id="touchModeBtn" class="touch-btn" type="button">⚔<small>切换</small></button>
+                            <button id="touchAutoBtn" class="touch-btn hidden" type="button">🔁<small>自动</small></button>
+                            <button id="touchPanelBtn" class="touch-btn" type="button">📊<small>属性</small></button>
+                            <button id="touchPauseBtn" class="touch-btn" type="button">⏸<small>暂停</small></button>
+                        </div>
+                    </div>
 
                     <div id="bossHud" class="boss-hud hidden">
                         <div class="boss-head">

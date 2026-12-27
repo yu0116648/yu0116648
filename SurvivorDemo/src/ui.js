@@ -26,11 +26,85 @@ window.SR = window.SR || {};
             this.game = null;
             this.renderer = new SR.Renderer($('canvas'));
             this.lastPhase = '';
-            this.panelOpen = true;
+            this.mobileUI = this.detectMobileUI();
+            this.pseudoFullscreen = false;
+            if (this.mobileUI) document.body.classList.add('mobile-ui');
+            this.panelOpen = !this.mobileUI;
             this.buildMenu();
             this.bindMenu();
             this.bindGameControls();
+            this.bindTouchControls();
             this.showScreen('menu');
+            this.syncViewport();
+            window.addEventListener('resize', () => this.syncViewport());
+            window.addEventListener('orientationchange', () => this.syncViewport());
+            document.addEventListener('fullscreenchange', () => this.syncViewport());
+        }
+
+        detectMobileUI() {
+            if (/[?&]mobile=1/.test(window.location.search)) return true;
+            const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+            const ua = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent || '');
+            return coarse || ua;
+        }
+
+        syncViewport() {
+            const full = !!document.fullscreenElement || this.pseudoFullscreen;
+            document.body.classList.toggle('is-fullscreen', full);
+            const wrap = $('arena-wrap');
+            if (!wrap) return;
+            const rect = wrap.getBoundingClientRect();
+            const w = Math.max(240, Math.round(rect.width || C.canvas.viewWidth));
+            const h = this.mobileUI
+                ? Math.max(180, Math.round(rect.height || window.innerHeight))
+                : Math.round(w * C.canvas.viewHeight / C.canvas.viewWidth);
+            SR.setViewport(w, h);
+            const fsBtn = $('fullscreenBtn');
+            if (fsBtn) fsBtn.textContent = full ? '⤢ 退出全屏' : '⛶ 全屏';
+        }
+
+        toggleFullscreen() {
+            const el = document.documentElement;
+            if (document.fullscreenElement || this.pseudoFullscreen) {
+                this.pseudoFullscreen = false;
+                document.body.classList.remove('pseudo-fullscreen');
+                const exit = document.exitFullscreen || document.webkitExitFullscreen;
+                if (exit && document.fullscreenElement) {
+                    try {
+                        const p = exit.call(document);
+                        if (p && p.catch) p.catch(function () {});
+                    } catch (_) {}
+                }
+                this.syncViewport();
+                return;
+            }
+            const req = el.requestFullscreen || el.webkitRequestFullscreen;
+            if (req) {
+                try {
+                    const p = req.call(el);
+                    if (p && p.then) {
+                        p.then(() => this.syncViewport()).catch(() => this.enablePseudoFullscreen());
+                    } else {
+                        this.syncViewport();
+                    }
+                } catch (_) { this.enablePseudoFullscreen(); }
+            } else {
+                this.enablePseudoFullscreen();
+            }
+            const lock = screen.orientation && screen.orientation.lock;
+            if (lock) {
+                try {
+                    const p = lock.call(screen.orientation, 'landscape');
+                    if (p && p.catch) p.catch(function () {});
+                } catch (_) { /* 不支持锁定方向时由用户旋转 */ }
+            }
+        }
+
+        /* 内嵌 WebView 拒绝原生全屏时，退化为页面内全屏，仍可铺满可视区域 */
+        enablePseudoFullscreen() {
+            this.pseudoFullscreen = true;
+            document.body.classList.add('pseudo-fullscreen');
+            this.syncViewport();
         }
 
         showScreen(name) {
@@ -159,7 +233,9 @@ window.SR = window.SR || {};
             }, (g) => this.onGamePhase(g));
             this.lastPhase = '';
             this.showScreen('game');
+            $('game').querySelector('.game-layout').classList.toggle('panel-collapsed', !this.panelOpen);
             $('canvas').focus();
+            this.syncViewport();
             this.syncPanels();
             this.syncHUD();
         }
@@ -176,6 +252,9 @@ window.SR = window.SR || {};
             if (!this.game) return;
             const input = this.game.input;
             input.up = input.down = input.left = input.right = input.dash = input.pointerDown = false;
+            input.stickX = input.stickY = 0;
+            const knob = $('joyKnob');
+            if (knob) knob.style.transform = '';
         }
 
         bindGameControls() {
@@ -301,7 +380,13 @@ window.SR = window.SR || {};
                 if (!this.game) return;
                 this.game.input.aim = this.canvasToWorld(e);
             };
-            canvas.addEventListener('pointermove', updateAim);
+            canvas.addEventListener('pointermove', (e) => {
+                updateAim(e);
+                if (this.game && this.game.input.pointerDown &&
+                    this.game.manualMeleeMode() && this.game.phase === 'playing') {
+                    this.game.manualAttack();
+                }
+            });
             canvas.addEventListener('pointerdown', (e) => {
                 if (!this.game) return;
                 canvas.focus();
@@ -367,9 +452,83 @@ window.SR = window.SR || {};
             $('endlessBtn').addEventListener('click', () => this.game && this.game.continueEndless());
         }
 
+        bindTouchControls() {
+            const stick = $('joystick');
+            const knob = $('joyKnob');
+            let activeId = null;
+            const center = { x: 0, y: 0 };
+            const maxR = 42;
+            const apply = (dx, dy) => {
+                const len = Math.hypot(dx, dy);
+                const r = Math.min(maxR, len);
+                const ratio = len ? r / len : 0;
+                knob.style.transform = 'translate(' + (dx * ratio) + 'px,' + (dy * ratio) + 'px)';
+                const g = this.game;
+                if (g && g.input) {
+                    const mag = Math.min(1, len / maxR);
+                    g.input.stickX = len > 6 ? dx / len * mag : 0;
+                    g.input.stickY = len > 6 ? dy / len * mag : 0;
+                }
+            };
+            const end = (e) => {
+                if (activeId !== null && e.pointerId !== activeId) return;
+                activeId = null;
+                stick.classList.remove('active');
+                apply(0, 0);
+            };
+            stick.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const rect = stick.getBoundingClientRect();
+                center.x = rect.left + rect.width / 2;
+                center.y = rect.top + rect.height / 2;
+                activeId = e.pointerId;
+                stick.classList.add('active');
+                try { stick.setPointerCapture(e.pointerId); } catch (_) {}
+                apply(e.clientX - center.x, e.clientY - center.y);
+            });
+            stick.addEventListener('pointermove', (e) => {
+                if (activeId === null || e.pointerId !== activeId) return;
+                e.preventDefault();
+                apply(e.clientX - center.x, e.clientY - center.y);
+            });
+            stick.addEventListener('pointerup', end);
+            stick.addEventListener('pointercancel', end);
+            stick.addEventListener('lostpointercapture', end);
+
+            const bind = (id, fn) => $(id).addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                fn();
+            });
+            bind('fullscreenBtn', () => this.toggleFullscreen());
+            bind('touchDashBtn', () => {
+                if (this.game && this.game.phase === 'playing' && !this.game.paused) {
+                    this.game.input.dash = true;
+                }
+            });
+            bind('touchModeBtn', () => {
+                if (this.game && this.game.phase === 'playing') this.game.toggleAttackMode();
+            });
+            bind('touchAutoBtn', () => {
+                if (this.game && this.game.phase === 'playing' && this.game.attackMode === 'melee') {
+                    this.game.toggleAutoAttack();
+                }
+            });
+            bind('touchPanelBtn', () => this.togglePanel());
+            bind('touchPauseBtn', () => {
+                const g = this.game;
+                if (!g || (g.phase !== 'playing' && !g.paused)) return;
+                g.paused = !g.paused;
+                if (g.paused) this.clearInput();
+                this.syncPanels();
+            });
+        }
+
         togglePanel() {
             this.panelOpen = !this.panelOpen;
             $('game').querySelector('.game-layout').classList.toggle('panel-collapsed', !this.panelOpen);
+            this.syncViewport();
         }
 
         canvasToWorld(e) {
@@ -377,9 +536,10 @@ window.SR = window.SR || {};
             if (!canvas || !this.game) return { x: 0, y: 0 };
             const rect = canvas.getBoundingClientRect();
             if (!rect.width || !rect.height) return { x: this.game.player.x, y: this.game.player.y };
-            const sx = (e.clientX - rect.left) / rect.width * C.canvas.viewWidth;
-            const sy = (e.clientY - rect.top) / rect.height * C.canvas.viewHeight;
-            const cam = SR.cameraFor(this.game);
+            const vp = SR.viewport();
+            const sx = (e.clientX - rect.left) / rect.width * vp.w;
+            const sy = (e.clientY - rect.top) / rect.height * vp.h;
+            const cam = SR.cameraFor(this.game, vp);
             return { x: sx + cam.x, y: sy + cam.y };
         }
 
@@ -611,6 +771,16 @@ window.SR = window.SR || {};
                 autoBtn.classList.remove('hidden');
                 autoBtn.textContent = g.autoAttack ? '自动攻击：开 Tab' : '自动攻击：关 Tab';
             } else autoBtn.classList.add('hidden');
+
+            if (this.mobileUI) {
+                const tAuto = $('touchAutoBtn');
+                if (g.attackMode === 'melee') {
+                    tAuto.classList.remove('hidden');
+                    tAuto.classList.toggle('off', !g.autoAttack);
+                    tAuto.innerHTML = (g.autoAttack ? '🔁' : '✋') + '<small>自动</small>';
+                } else tAuto.classList.add('hidden');
+                $('touchModeBtn').innerHTML = (g.attackMode === 'melee' ? '✧' : '⚔') + '<small>切换</small>';
+            }
 
             const bossHud = $('bossHud');
             if (g.boss) {
