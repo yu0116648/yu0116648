@@ -462,8 +462,17 @@ window.SR = window.SR || {};
             ctx.beginPath(); ctx.arc(0, -17.5 * s, 1.6 * s, 0, Math.PI * 2); ctx.fill();
         }
         if (e.shield > 0) {
-            ctx.strokeStyle = 'rgba(124, 216, 255, 0.9)'; ctx.lineWidth = 2.6;
-            ctx.beginPath(); ctx.arc(0, 0, e.radius + 6, 0, Math.PI * 2); ctx.stroke();
+            ctx.save();
+            ctx.globalAlpha = 0.2 + Math.sin(t * 7 + e.x) * 0.06;
+            ctx.fillStyle = '#8ee6ff';
+            ctx.beginPath(); ctx.arc(0, 0, e.radius + 7, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = 0.9;
+            ctx.strokeStyle = '#5cc8ff'; ctx.lineWidth = 2.4;
+            ctx.beginPath(); ctx.arc(0, 0, e.radius + 7, 0, Math.PI * 2); ctx.stroke();
+            ctx.globalAlpha = 0.7;
+            ctx.beginPath(); ctx.arc(-e.radius * 0.35, -e.radius * 0.4,
+                e.radius * 0.45, 1.05 * Math.PI, 1.65 * Math.PI); ctx.stroke();
+            ctx.restore();
         }
         if (e.hitFlash > 0) {
             ctx.fillStyle = 'rgba(255,255,255,0.65)';
@@ -494,10 +503,27 @@ window.SR = window.SR || {};
         ctx.scale((right ? 1 : -1) * 1.22, 1.22);
         ctx.rotate(tilt);
 
+        // 阶段与狂暴状态光环：一阶段主题色，二阶段琥珀星轨，狂暴猩红旋转星屑
+        const phase2 = (b.phase || 1) >= 2;
+        const enraged = !!b.enraged;
+        const auraColor = enraged ? '#ff4769' : phase2 ? '#ff9f43' : tp.color;
         ctx.save();
-        ctx.globalAlpha = 0.35 + 0.15 * Math.sin(t * 3);
-        ctx.strokeStyle = tp.color; ctx.lineWidth = 3.4;
-        ctx.beginPath(); ctx.arc(0, 0, b.radius + 15, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = 0.32 + 0.16 * Math.sin(t * (enraged ? 8 : 3));
+        ctx.strokeStyle = auraColor; ctx.lineWidth = enraged ? 4.6 : 3.4;
+        ctx.shadowColor = auraColor; ctx.shadowBlur = enraged ? 18 : 8;
+        ctx.beginPath(); ctx.arc(0, 0, b.radius + (enraged ? 19 : 15), 0, Math.PI * 2); ctx.stroke();
+        if (phase2 || enraged) {
+            ctx.rotate(t * (enraged ? 1.4 : 0.6));
+            ctx.setLineDash([10, 12]); ctx.lineWidth = 2.6;
+            ctx.beginPath(); ctx.arc(0, 0, b.radius + 28, 0, Math.PI * 2); ctx.stroke();
+            ctx.setLineDash([]);
+            for (let i = 0; i < 6; ++i) {
+                const a = i * Math.PI / 3;
+                drawStar(ctx, Math.cos(a) * (b.radius + 28), Math.sin(a) * (b.radius + 28),
+                    enraged ? 6 : 4.5, 2);
+                ctx.fillStyle = auraColor; ctx.fill();
+            }
+        }
         ctx.restore();
 
         const visual = tp.visual || 'cyclops';
@@ -626,6 +652,16 @@ window.SR = window.SR || {};
             curvedHorn(ctx, 16 * s, -20 * s, 1, 1.3 * s, '#8b4be8');
             bigCyclopsEye(ctx, 0, -8 * s, 10 * s, '#ff7043');
             fangGrin(ctx, 0, 8 * s, 20 * s);
+        }
+        if (b.shield > 0 && b.brokenTimer <= 0) {
+            ctx.save();
+            ctx.globalAlpha = 0.45 + Math.sin(t * 8) * 0.12;
+            ctx.strokeStyle = '#5cc8ff'; ctx.lineWidth = 3.4;
+            ctx.shadowColor = '#5cc8ff'; ctx.shadowBlur = 16;
+            ctx.beginPath(); ctx.arc(0, -2 * s, b.radius + 10 * s, 0, Math.PI * 2); ctx.stroke();
+            ctx.globalAlpha = 0.13;
+            ctx.fillStyle = '#8ee6ff'; ctx.fill();
+            ctx.restore();
         }
         if (b.hitFlash > 0) {
             ctx.fillStyle = 'rgba(255,255,255,0.6)';

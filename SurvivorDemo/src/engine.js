@@ -427,6 +427,7 @@ window.SR = window.SR || {};
             const cx = C.canvas.roomWidth / 2;
             const cy = C.canvas.roomHeight / 2;
             this.zone = { x: cx, y: cy, r: 320, type: 'boss', color: t.color, label: t.name + ' 结界' };
+            SR.SFX && SR.SFX.bossSpawn && SR.SFX.bossSpawn();
             this.boss = {
                 isBoss: true, template: t, x: cx, y: cy - 120, radius: t.radius,
                 hp: maxHp, maxHp: maxHp, damageScale: damageScale,
@@ -1088,6 +1089,7 @@ window.SR = window.SR || {};
                 if (m.y >= m.ty) {
                     m.y = m.ty;
                     m.done = true;
+                    SR.SFX && SR.SFX.meteor && SR.SFX.meteor();
                     this.blastArea(m.tx, m.ty, m.blastRadius, m.damage, m.element, m.crit,
                         '星体砸落', m.color);
                 }
@@ -1395,6 +1397,10 @@ window.SR = window.SR || {};
             this.statsRuntime.damageDealt += dmg;
             this.addDamageSource(source, dmg, false);
             if (!silent) {
+                if (crit && (!this.sfxCritCd || this.sfxCritCd <= 0)) {
+                    SR.SFX && SR.SFX.crit && SR.SFX.crit();
+                    this.sfxCritCd = 0.12;
+                }
                 this.addFloat(enemy.x, enemy.y - enemy.radius - 6,
                     (crit ? '✦ ' : '') + Math.round(dmg), crit ? '#ffd54f' : '#ffffff');
                 if (element) this.applyElement(enemy, element, false);
@@ -1424,6 +1430,7 @@ window.SR = window.SR || {};
                     b.brokenTimer = t.brokenDuration || 5;
                     this.statsRuntime.shieldBroken = true;
                     this.setBanner('护盾击破！Boss 易伤', 1.8);
+                    SR.SFX && SR.SFX.shieldBreak && SR.SFX.shieldBreak();
                 }
             }
             b.hp -= dmg;
@@ -1688,6 +1695,8 @@ window.SR = window.SR || {};
                 }
             }
             this.cards.push(card);
+            SR.SFX && SR.SFX.card && SR.SFX.card();
+            if (card.statKey === 'magnet') SR.SFX && SR.SFX.magnet && SR.SFX.magnet();
             this.addFloat(this.player.x, this.player.y - 36,
                 card.kind === 'signature' ? '✦ ' + card.statName
                     : card.statName + ' ' + SR.formatStatDelta(card.statKey, card.delta), card.tier.border);
@@ -1772,6 +1781,7 @@ window.SR = window.SR || {};
         }
 
         updateEffects(dt) {
+            this.sfxCritCd = Math.max(0, (this.sfxCritCd || 0) - dt);
             for (const f of this.floats) {
                 f.life -= dt;
                 f.y -= 28 * dt;

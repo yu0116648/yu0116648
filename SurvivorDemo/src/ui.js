@@ -37,6 +37,7 @@ window.SR = window.SR || {};
             this.bindGameControls();
             this.bindTouchControls();
             this.showScreen('menu');
+            SR.SFX && SR.SFX.setMusicMode && SR.SFX.setMusicMode('menu');
             this.syncViewport();
             window.addEventListener('resize', () => this.syncViewport());
             window.addEventListener('orientationchange', () => this.syncViewport());
@@ -275,6 +276,7 @@ window.SR = window.SR || {};
             $('backMenuBtn').addEventListener('click', () => {
                 this.game = null;
                 this.showScreen('menu');
+                SR.SFX && SR.SFX.setMusicMode && SR.SFX.setMusicMode('menu');
             });
             $('sameSeedBtn').addEventListener('click', () => {
                 const seed = $('restartSeed').value.trim() || (this.game ? this.game.seedText : '20261226');
@@ -297,6 +299,7 @@ window.SR = window.SR || {};
             }, (g) => this.onGamePhase(g));
             this.lastPhase = '';
             this.showScreen('game');
+            SR.SFX && SR.SFX.startMusic && SR.SFX.startMusic('battle');
             $('game').querySelector('.game-layout').classList.toggle('panel-collapsed', !this.panelOpen);
             $('canvas').focus();
             this.syncViewport();
@@ -309,7 +312,15 @@ window.SR = window.SR || {};
                 this.lastPhase = game.phase;
                 this.syncPanels();
             }
+            this.syncMusic(game);
             this.syncHUD();
+        }
+
+        syncMusic(game) {
+            if (!SR.SFX || !SR.SFX.setMusicMode) return;
+            const next = game.phase === 'result' ? 'result'
+                : game.boss ? 'boss' : 'battle';
+            SR.SFX.setMusicMode(next);
         }
 
         clearInput() {
