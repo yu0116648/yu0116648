@@ -895,7 +895,7 @@ assert(C.ROOM_TYPES && Object.keys(C.ROOM_TYPES).length === 3 &&
     /SR\.Platform && SR\.Platform\.clearSnapshot/.test(engineSrc),
     'engine records codex from config ids and uses platform for snapshots');
 const htmlSrc2 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-assert(/src\/meta\.js\?v=55/.test(htmlSrc2) && /src\/platform\.js\?v=55/.test(htmlSrc2) &&
+assert(/src\/meta\.js\?v=56/.test(htmlSrc2) && /src\/platform\.js\?v=56/.test(htmlSrc2) &&
     /id="metaBtn"/.test(htmlSrc2) && /id="dailySeedBtn"/.test(htmlSrc2) &&
     /id="copyResultBtn"/.test(htmlSrc2) && /id="shareCardBtn"/.test(htmlSrc2) &&
     /id="shareModal"/.test(htmlSrc2),
@@ -1313,8 +1313,8 @@ assert(rSummary.mutation === null && rSummary.mutationName === '标准（无变�
 
 assert(/id="mutationCards"/.test(htmlSrc2) && /id="stagePactWrap"/.test(htmlSrc2) &&
     /id="stagePactCards"/.test(htmlSrc2) && /id="relicPanel"/.test(htmlSrc2) &&
-    /src\/config\.js\?v=55/.test(htmlSrc2) && /src\/engine\.js\?v=55/.test(htmlSrc2) &&
-    /src\/ui\.js\?v=55/.test(htmlSrc2),
+    /src\/config\.js\?v=56/.test(htmlSrc2) && /src\/engine\.js\?v=56/.test(htmlSrc2) &&
+    /src\/ui\.js\?v=56/.test(htmlSrc2),
     'v=54 menu mutation, stage pact and relic choice DOM wired');
 assert(/buildMutationCards/.test(uiSrc) && /renderStagePactPanel/.test(uiSrc) &&
     /chooseStagePact/.test(uiSrc) && /mutationName/.test(uiSrc) && /pactNames/.test(uiSrc) &&
@@ -1381,4 +1381,36 @@ for (let i = 0; i < 20; ++i) push.updatePickups(0.05);
 assert(!push.insideObstacle(push.props.orb.x, push.props.orb.y, push.props.orb.radius + 1),
     'pushing orb against a rock never buries it inside the rock');
 
-console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites / reaction-combo / boss-telegraph / dash-phasing / cursed-chest / pause-snapshot / sticker-monster-art / meta-codex-achievements / daily-seed / share-card / platform-adapter / spatial-hash / viewport-culling / ambient-halo / feedback-throttle / visibility-pause / room-cache / zero-alloc-targets / hud-dirty-check / fx-cap / projectile-cull / rule-relics / stage-pacts / mutations / snapshot-v2 / card-inc-fix / orb-rock-collision');
+// 9k. 修复：大宝剑 / 太阳脉冲自动索敌范围与实际挥砍半径一致，选元素后不再空挥
+for (const charId of ['ludwig', 'sun_mage']) {
+    for (const lv of [1, 3, 10]) {
+        const mg = new SR.Game({ seed: 'melee-no-whiff-' + charId + '-' + lv,
+            characterId: charId, themeId: 'hall' });
+        mg.elements = ['lightning'];
+        mg.spellLevel = lv;
+        mg.obstacles = [];
+        mg.player.x = 1200; mg.player.y = 800;
+        const reach = mg.weaponRadius(mg.weaponForMode());
+        const near = mg.spawnEnemy('slime', { x: 1200 + reach + 5, y: 800 });
+        near.speed = 0; near.attackTimer = 99;
+        const nearHp = near.hp;
+        mg.attackTimer = 0;
+        mg.updateAutoAttack(0.016);
+        assert(mg.fx.length > 0 && near.hp < nearHp && near.status.lightning > 0,
+            'acquired target is hit by first swing with lightning at ' + charId + ' Lv.' + lv);
+        const far = new SR.Game({ seed: 'melee-no-whiff-far-' + charId + '-' + lv,
+            characterId: charId, themeId: 'hall' });
+        far.elements = ['lightning'];
+        far.spellLevel = lv;
+        far.obstacles = [];
+        far.player.x = 1200; far.player.y = 800;
+        const out = far.spawnEnemy('slime', { x: 1200 + far.weaponRadius(far.weaponForMode()) + 12, y: 800 });
+        out.speed = 0; out.attackTimer = 99;
+        far.attackTimer = 0;
+        far.updateAutoAttack(0.016);
+        assert(far.fx.length === 0 && out.hp === out.maxHp,
+            'out-of-reach enemy never triggers an empty auto swing at ' + charId + ' Lv.' + lv);
+    }
+}
+
+console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites / reaction-combo / boss-telegraph / dash-phasing / cursed-chest / pause-snapshot / sticker-monster-art / meta-codex-achievements / daily-seed / share-card / platform-adapter / spatial-hash / viewport-culling / ambient-halo / feedback-throttle / visibility-pause / room-cache / zero-alloc-targets / hud-dirty-check / fx-cap / projectile-cull / rule-relics / stage-pacts / mutations / snapshot-v2 / card-inc-fix / orb-rock-collision / melee-no-whiff');

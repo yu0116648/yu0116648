@@ -1159,6 +1159,17 @@ window.SR = window.SR || {};
             return true;
         }
 
+        weaponRadius(weaponId) {
+            const lv = this.spellLevel;
+            if (weaponId === 'arcane_greatsword') {
+                return this.stats.attackRange * (0.62 + Math.min(0.18, lv * 0.007));
+            }
+            if (weaponId === 'sun_pulse') {
+                return this.stats.attackRange * (0.56 + Math.min(0.16, lv * 0.006));
+            }
+            return this.stats.attackRange;
+        }
+
         updateAutoAttack(dt) {
             this.attackTimer -= dt;
             if (this.manualMeleeMode()) {
@@ -1167,8 +1178,9 @@ window.SR = window.SR || {};
             }
             if (this.attackTimer > 0) return;
             const weaponId = this.weaponForMode();
-            const weapon = C.weapons[weaponId];
-            const range = this.stats.attackRange * (weaponId === 'sun_pulse' ? 0.56 : 1);
+            // 自动索敌范围必须与近战挥砍 / 太阳脉冲实际命中半径一致（+最小怪半径 9px），否则会空挥
+            const range = weaponId === 'arcane_greatsword' || weaponId === 'sun_pulse'
+                ? this.weaponRadius(weaponId) + 9 : this.stats.attackRange;
             const target = this.nearestEnemy(this.player, range);
             if (!target) { this.attackTimer = 0.08; return; }
             this.attackTimer = this.attackInterval();
@@ -1202,7 +1214,7 @@ window.SR = window.SR || {};
                     ? C.progression.greatswordExtraSwings : 0;
                 this.swingCount++;
                 const surge = this.swingCount % 3 === 0 ? 1.6 : 1;
-                const radius = this.stats.attackRange * (0.62 + Math.min(0.18, lv * 0.007));
+                const radius = this.weaponRadius(weaponId);
                 for (let s = 0; s <= extraSwings; ++s) {
                     const a = angle + s * 0.18;
                     this.addFx({ type: 'arc', x: p.x, y: p.y, r: radius + s * 8, angle: a,
@@ -1232,7 +1244,7 @@ window.SR = window.SR || {};
                     this.addFloat(p.x, p.y - 34, '震地重斩！', '#b8dcff');
                 }
             } else if (weaponId === 'sun_pulse') {
-                const radius = this.stats.attackRange * (0.56 + Math.min(0.16, lv * 0.006));
+                const radius = this.weaponRadius(weaponId);
                 const elementHit = this.computeHitDamage(isSignature, null);
                 this.addFx({ type: 'ring', x: p.x, y: p.y, r: radius, color: '#ffbe4f',
                     life: 0.35, maxLife: 0.35 });
