@@ -56,7 +56,9 @@ window.SR = window.SR || {};
                     '<p class="pick-desc">' + ch.desc + '</p>' +
                     '<div class="char-tags"><span>' + weapon.icon + ' ' + weapon.name + '</span>' +
                     '<span>HP ' + Math.round(C.player.baseHp * ch.hpMult) + '</span></div>' +
-                    '<span class="pick-passive">天赋：' + ch.talent + '</span>';
+                    '<span class="pick-passive">天赋：' + ch.talent + '</span>' +
+                    '<span class="pick-passive">流派：' + (C.signatureCards[ch.id] || [])
+                        .map(function (s) { return s.icon + ' ' + s.name; }).join(' / ') + '（互斥）</span>';
                 const portrait = btn.querySelector('canvas');
                 const pctx = portrait.getContext('2d');
                 pctx.save();
@@ -225,7 +227,7 @@ window.SR = window.SR || {};
 
                 if (code === 'Escape' || key === 'escape') {
                     if (g.phase === 'playing' || g.paused) togglePause();
-                    else if (g.phase === 'room_clear' || g.phase === 'map_clear' || g.phase === 'victory_choice') {
+                    else if (g.phase === 'boss_clear' || g.phase === 'victory_choice') {
                         g.finishRun(true);
                     }
                     return;
@@ -277,10 +279,9 @@ window.SR = window.SR || {};
                     this.syncPanels();
                     return;
                 }
-                if (g.phase === 'room_clear' || g.phase === 'map_clear' || g.phase === 'victory_choice') {
+                if (g.phase === 'boss_clear' || g.phase === 'victory_choice') {
                     if (code === 'Enter' || code === 'NumpadEnter' || code === 'Space') {
-                        if (g.phase === 'room_clear') g.nextRoom();
-                        else if (g.phase === 'map_clear') g.nextMap();
+                        if (g.phase === 'boss_clear') g.nextStage();
                         else g.continueEndless();
                         return;
                     }
@@ -360,9 +361,7 @@ window.SR = window.SR || {};
             });
             $('stageEndBtn').addEventListener('click', () => this.game && this.game.finishRun(true));
             $('stageNextBtn').addEventListener('click', () => {
-                if (!this.game) return;
-                if (this.game.phase === 'room_clear') this.game.nextRoom();
-                else if (this.game.phase === 'map_clear') this.game.nextMap();
+                if (this.game && this.game.phase === 'boss_clear') this.game.nextStage();
             });
             $('endRunBtn').addEventListener('click', () => this.game && this.game.finishRun(true));
             $('endlessBtn').addEventListener('click', () => this.game && this.game.continueEndless());
@@ -380,11 +379,8 @@ window.SR = window.SR || {};
             if (!rect.width || !rect.height) return { x: this.game.player.x, y: this.game.player.y };
             const sx = (e.clientX - rect.left) / rect.width * C.canvas.viewWidth;
             const sy = (e.clientY - rect.top) / rect.height * C.canvas.viewHeight;
-            const camX = clamp(this.game.player.x - C.canvas.viewWidth / 2,
-                0, Math.max(0, C.canvas.roomWidth - C.canvas.viewWidth));
-            const camY = clamp(this.game.player.y - C.canvas.viewHeight / 2,
-                0, Math.max(0, C.canvas.roomHeight - C.canvas.viewHeight));
-            return { x: sx + camX, y: sy + camY };
+            const cam = SR.cameraFor(this.game);
+            return { x: sx + cam.x, y: sy + cam.y };
         }
 
         syncPanels() {
@@ -395,7 +391,7 @@ window.SR = window.SR || {};
             if (g.phase === 'upgrade') this.renderUpgradePanel(g);
             else if (g.phase === 'element') this.renderElementPanel(g);
             else if (g.phase === 'fusion') this.renderFusionPanel(g);
-            else if (g.phase === 'room_clear' || g.phase === 'map_clear') this.renderStageClearPanel(g);
+            else if (g.phase === 'boss_clear') this.renderStageClearPanel(g);
             else if (g.phase === 'victory_choice') $('victoryPanel').classList.remove('hidden');
             else if (g.phase === 'result') { this.showScreen('result'); this.renderResult(g); }
             else if (g.paused) $('pausePanel').classList.remove('hidden');
@@ -410,15 +406,20 @@ window.SR = window.SR || {};
             g.upgradeChoices.forEach((card, i) => {
                 const btn = document.createElement('button');
                 btn.className = 'upgrade-card tier-' + card.tier.id;
+                const isSignature = card.kind === 'signature';
                 btn.innerHTML =
                     '<span class="uc-key">' + (i + 1) + '</span>' +
-                    '<div class="uc-top"><span class="chip uc-tier">' + card.tier.name + '</span>' +
+                    '<div class="uc-top"><span class="chip uc-tier">' +
+                    (isSignature ? '角色特色' : card.tier.name) + '</span>' +
                     '<span class="chip">' + Math.round(card.inc * 100) + '% 增幅</span></div>' +
-                    '<div class="uc-name">' + card.statName + '</div>' +
-                    '<div class="uc-delta">' + SR.formatStatDelta(card.statKey, card.delta) + '</div>' +
+                    '<div class="uc-name">' + (card.icon ? card.icon + ' ' : '') + card.statName + '</div>' +
+                    '<div class="uc-delta">' + (isSignature ? '流派互斥 · 二选一'
+                        : SR.formatStatDelta(card.statKey, card.delta)) + '</div>' +
                     '<div class="uc-desc">' + card.desc + '</div>' +
-                    '<div class="uc-range">' + SR.formatStat(card.statKey, card.before) +
-                    ' → <b>' + SR.formatStat(card.statKey, card.after) + '</b></div>';
+                    '<div class="uc-range">' + (isSignature
+                        ? '选定后另一分支本局不再刷新'
+                        : SR.formatStat(card.statKey, card.before) +
+                          ' → <b>' + SR.formatStat(card.statKey, card.after) + '</b>') + '</div>';
                 btn.addEventListener('click', () => g.chooseUpgrade(i));
                 wrap.appendChild(btn);
             });
@@ -468,17 +469,15 @@ window.SR = window.SR || {};
         }
 
         renderStageClearPanel(g) {
-            const mapClear = g.phase === 'map_clear';
-            const nextMap = C.dungeon.themes[C.dungeon.mapOrder[g.mapIndex + 1]];
-            $('stageClearEyebrow').textContent = mapClear ? 'MAP CLEARED · 新地图' : 'ROOM CLEARED · 下一房';
-            $('stageClearTitle').textContent = mapClear
-                ? '「' + g.map.name + '」已通关' : '第 ' + g.roomInFloor + '/' + C.dungeon.roomsPerMap + ' 房通关';
-            $('stageClearDesc').textContent = mapClear
-                ? '击败大 Boss「' + (g.statsRuntime.bossType || '未知') + '」，回复 25% 生命后刷新新地图「' +
-                  (nextMap ? nextMap.name : '晴空石厅') + '」（难度 ×' + (nextMap ? nextMap.difficulty.toFixed(2) : '1.00') +
-                  '）；也可以就此结算。'
-                : '击败大 Boss「' + (g.statsRuntime.bossType || '未知') + '」，回复 15% 生命后进入本图下一房。';
-            $('stageNextBtn').textContent = mapClear ? '刷新下一张地图 →' : '进入下一房 →';
+            const nextStage = g.stageIndex + 2;
+            $('stageClearEyebrow').textContent = 'BOSS DEFEATED · 第 ' + g.clearedBosses + '/' +
+                C.progression.stages + ' 首领';
+            $('stageClearTitle').textContent = '第 ' + (g.stageIndex + 1) + ' 关首领已击败';
+            $('stageClearDesc').textContent = '击败首领「' + (g.statsRuntime.bossType || '未知') +
+                '」。可就此结束结算，或保留角色与怪物的全部属性进入第 ' + nextStage + ' 关（难度 ×' +
+                C.progression.stageDifficulty[Math.min(nextStage - 1, C.progression.stages - 1)].toFixed(2) +
+                '，首领战斗耗时不计入下一次首领倒计时）。';
+            $('stageNextBtn').textContent = '进入第 ' + nextStage + ' 关 →';
             $('stageClearPanel').classList.remove('hidden');
         }
 
@@ -498,7 +497,8 @@ window.SR = window.SR || {};
                 ['最近 5 秒最高承伤源', r.topRecentSource, 'bad'],
                 ['任务完成', r.questsCompleted, 'good'],
                 ['元素反应 / 冲突', (Object.values(r.reactions).reduce(function (a, b) { return a + b; }, 0)) + ' / ' + r.conflicts, ''],
-                ['Boss', r.bossType || '未抵达', ''],
+                ['击败首领 / 登场', r.clearedBosses + ' / ' + r.usedBosses, ''],
+                ['最近首领', r.bossType || '未抵达', ''],
                 ['单法术契约', r.contract ? '已解锁' : '未解锁', r.contract ? 'good' : ''],
                 ['无尽层数', r.endlessFloors, ''],
             ];
@@ -534,6 +534,14 @@ window.SR = window.SR || {};
                 '<div>融合：<b>' + fusText + '</b></div>' +
                 '<div>属性卡：' + Object.keys(tierCount).map(function (k) { return k + ' ×' + tierCount[k]; }).join(' · ') + '</div>' +
                 '<div>遗物：' + (r.relics.map(function (x) { return x.icon + ' ' + x.name; }).join('、') || '无') + '</div>' +
+                '<div>专属流派：<b>' + (function () {
+                    if (!r.signatureChoice) return '未选择';
+                    for (const key of Object.keys(C.signatureCards)) {
+                        const s = C.signatureCards[key].find(function (x) { return x.id === r.signatureChoice; });
+                        if (s) return s.icon + ' ' + s.name;
+                    }
+                    return r.signatureChoice;
+                })() + '</b></div>' +
                 '<div>单法术契约：<b>' + (r.contract ? '已解锁' : '未解锁') + '</b> · 种子：<b>' + r.seed + '</b></div>';
             $('restartSeed').value = r.seed;
         }
@@ -553,22 +561,19 @@ window.SR = window.SR || {};
             $('xpText').textContent = Math.floor(p.xp) + ' / ' + p.nextXp + ' XP';
 
             const cyclePrefix = g.endlessCycle > 0 ? '无尽第 ' + g.endlessCycle + ' 轮 · ' : '';
-            $('hudFloor').textContent = cyclePrefix + '地图 ' + g.floor + '/' + C.dungeon.floors +
-                ' · ' + g.map.name + ' · ' + g.roomInFloor + '/' + C.dungeon.roomsPerMap + ' 房' +
+            $('hudFloor').textContent = cyclePrefix + '第 ' + (g.stageIndex + 1) + '/' +
+                C.progression.stages + ' 关 · ' + g.map.name +
                 '（难度 ×' + g.mapDifficulty().toFixed(2) + '）';
-            const n = C.dungeon.wavesPerPhase;
             let stageText = '';
             let stageColor = '#6fb8ff';
-            if (g.stage === 'waves' || g.stage === 'waves2') {
-                const prefix = g.stage === 'waves' ? '第一波段' : '第二波段';
-                stageText = '⚔ ' + prefix + ' · 第 ' + g.wave + '/' + n + ' 波怪潮' +
-                    '（' + Math.min(g.waveSpawned, g.waveTarget) + '/' + g.waveTarget + '）';
-            } else if (g.stage === 'mini_boss') {
-                stageText = '⚠ 小 BOSS · ' + (g.boss ? g.boss.template.name : '');
-                stageColor = '#ffb04f';
-            } else {
-                stageText = '♛ 大 BOSS · ' + (g.boss ? g.boss.template.name : '');
+            if (g.boss) {
+                stageText = '♛ 首领战 · ' + g.boss.template.name + ' · 战斗计时 ' + formatTime(g.bossTime) +
+                    '（不计入首领倒计时）';
                 stageColor = '#ff5d73';
+            } else {
+                stageText = '⚔ 第 ' + g.wave + ' 波怪潮（' +
+                    Math.min(g.waveSpawned, g.waveTarget) + '/' + g.waveTarget +
+                    '） · 下一首领 ' + g.bossCountdownText();
             }
             $('hudRoomType').textContent = stageText;
             $('hudRoomType').style.color = stageColor;
@@ -612,13 +617,14 @@ window.SR = window.SR || {};
                 const b = g.boss;
                 const t = b.template;
                 bossHud.classList.remove('hidden');
-                $('bossName').textContent = (b.isMiniBoss ? '小 BOSS · ' : '大 BOSS · ') + t.name;
-                $('bossPhase').textContent = b.isMiniBoss ? '小 Boss' : '阶段 ' + b.phase;
+                $('bossName').textContent = '♛ 首领 ' + (g.clearedBosses + 1) + '/' +
+                    C.progression.stages + ' · ' + t.name;
+                $('bossPhase').textContent = '阶段 ' + b.phase;
                 const enrageAt = C.boss.enrageTime * C.demoScale.bossEnrageTime;
                 const enrageEl = $('bossEnrage');
-                if (b.isMiniBoss) { enrageEl.textContent = '击败后开启第二波段'; enrageEl.classList.remove('hidden'); }
-                else if (b.enraged) { enrageEl.textContent = '已狂暴'; enrageEl.classList.remove('hidden'); }
-                else { enrageEl.textContent = '狂暴 ' + Math.ceil(enrageAt - g.roomTime) + 's'; enrageEl.classList.remove('hidden'); }
+                if (b.enraged) { enrageEl.textContent = '已狂暴 · 攻速 ×' + C.boss.enrageAttackSpeedMult; }
+                else { enrageEl.textContent = '狂暴 ' + Math.max(0, Math.ceil(enrageAt - g.bossTime)) + 's'; }
+                enrageEl.classList.remove('hidden');
                 $('bossHpFill').style.width = clamp(b.hp / b.maxHp * 100, 0, 100) + '%';
                 $('bossHpText').textContent = Math.ceil(b.hp) + ' / ' + b.maxHp;
                 const shieldWrap = $('bossShieldWrap');
@@ -628,7 +634,12 @@ window.SR = window.SR || {};
                     $('bossShieldText').textContent = '护盾 ' + Math.ceil(b.shield) + ' / ' + b.maxShield +
                         (b.brokenTimer > 0 ? ' · 易伤 ' + Math.ceil(b.brokenTimer) + 's' : '');
                 } else shieldWrap.classList.remove('active');
-                $('bossMechanic').textContent = t.mechanic;
+                const patternNames = { ring: '环形弹幕', spiral: '螺旋弹幕', homing: '追踪弹',
+                    charge: '蓄力冲撞', summon: '召唤援军', shockwave: '扩散震波',
+                    beam: '扫射射线', shield: '护盾加固' };
+                $('bossMechanic').textContent = t.mechanic +
+                    (b.pattern ? ' ｜ 当前招式：' + (patternNames[b.pattern] || b.pattern) : '') +
+                    ' ｜ 首领战计时暂停';
             } else bossHud.classList.add('hidden');
 
             const banner = $('banner');
@@ -647,8 +658,8 @@ window.SR = window.SR || {};
                 pendingEl.classList.remove('hidden');
             } else pendingEl.classList.add('hidden');
 
-            $('bottomInfo').textContent = g.phase === 'room_clear' ? '房间通关 · 进入下一房'
-                : g.phase === 'map_clear' ? '地图通关 · 刷新新地图'
+            $('bottomInfo').textContent = g.phase === 'boss_clear' ? '首领击败 · 结束或进入下一关'
+                : g.phase === 'victory_choice' ? '三首领全胜 · 无尽或结算'
                 : g.phase === 'upgrade' ? '选择属性卡'
                 : g.phase === 'element' ? '选择元素'
                 : g.phase === 'fusion' ? '选择元素融合'
@@ -669,7 +680,9 @@ window.SR = window.SR || {};
                 '<span style="color:#6b628a">Lv.' + p.level + ' · ' + p.hp.toFixed(0) + '/' + p.maxHp + ' HP</span></div>';
 
             const cardDeltas = {};
-            for (const c of g.cards) cardDeltas[c.statKey] = (cardDeltas[c.statKey] || 0) + c.delta;
+            for (const c of g.cards) {
+                if (c.statKey) cardDeltas[c.statKey] = (cardDeltas[c.statKey] || 0) + c.delta;
+            }
             $('statList').innerHTML = C.cards.statKeys.map(function (key) {
                 const meta = C.statMeta[key];
                 const delta = cardDeltas[key]
@@ -715,7 +728,14 @@ window.SR = window.SR || {};
                 '<div class="badge-line">' + elementBadges + '</div>' +
                 '<div class="badge-line">' + fusionBadges + '</div>' +
                 '<div class="badge-line">' + contractText +
-                (nextElement ? '<span>下次元素 Lv.' + nextElement + '</span>' : '') + '</div>';
+                (nextElement ? '<span>下次元素 Lv.' + nextElement + '</span>' : '') + '</div>' +
+                '<div class="badge-line">' + (g.signatureChoice ? (function () {
+                    for (const key of Object.keys(C.signatureCards)) {
+                        const s = C.signatureCards[key].find(function (x) { return x.id === g.signatureChoice; });
+                        if (s) return '<span class="red">✦ 流派：' + s.icon + ' ' + s.name + '</span>';
+                    }
+                    return '<span class="red">✦ ' + g.signatureChoice + '</span>';
+                })() : '<span>待选角色专属流派（二选一互斥）</span>') + '</div>';
 
             const relicText = g.relics.length
                 ? g.relics.map(function (r) { return r.icon + ' ' + r.name; }).join('、') : '暂无遗物（宝箱掉落）';

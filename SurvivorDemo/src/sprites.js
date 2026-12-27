@@ -500,8 +500,9 @@ window.SR = window.SR || {};
         ctx.beginPath(); ctx.arc(0, 0, b.radius + 15, 0, Math.PI * 2); ctx.stroke();
         ctx.restore();
 
-        if (b.isMiniBoss) {
-            // 独眼小魔萨满：弯角 + 呆毛 + 大独眼 + 獠牙 + 尾巴 + 骷髅尖刺法杖
+        const visual = tp.visual || 'cyclops';
+        if (visual === 'cyclops' || visual === 'horned') {
+            // 独眼小魔萨满 / 裂角狂兽：弯角 + 呆毛 + 大独眼 + 獠牙 + 尾巴 + 骷髅尖刺法杖
             devilTail(ctx, -21 * s, 14 * s, 1.25 * s, '#7d6cd6', t);
             rr(ctx, -16 * s, 14 * s, 11 * s, 9 * s, 4 * s); fillStroke(ctx, '#6b5bc4', lw * 0.85);
             rr(ctx, 5 * s, 14 * s, 11 * s, 9 * s, 4 * s); fillStroke(ctx, '#6b5bc4', lw * 0.85);
@@ -511,7 +512,7 @@ window.SR = window.SR || {};
             ctx.bezierCurveTo(15 * s, -27 * s, 28 * s, -10 * s, 25 * s, 9 * s);
             ctx.bezierCurveTo(25 * s, 20 * s, 14 * s, 23 * s, 0, 23 * s);
             ctx.bezierCurveTo(-14 * s, 23 * s, -25 * s, 20 * s, -25 * s, 9 * s);
-            ctx.closePath(); fillStroke(ctx, '#7d6cd6', lw);
+            ctx.closePath(); fillStroke(ctx, visual === 'horned' ? '#d96b4f' : '#7d6cd6', lw);
             celShadow(ctx, 0, -2 * s, 26 * s, 0.24);
             gloss(ctx, -13 * s, -16 * s, 6 * s, 3 * s);
             ctx.beginPath();
@@ -520,14 +521,16 @@ window.SR = window.SR || {};
             ctx.lineTo(1 * s, -30 * s); ctx.lineTo(13 * s, -35 * s);
             ctx.quadraticCurveTo(11 * s, -26 * s, 14 * s, -23 * s);
             ctx.closePath(); fillStroke(ctx, '#5a2bb8', lw * 0.8);
-            curvedHorn(ctx, -18 * s, -20 * s, -1, 1.7 * s, '#8b4be8');
-            curvedHorn(ctx, 18 * s, -20 * s, 1, 1.7 * s, '#8b4be8');
+            const hornScale = visual === 'horned' ? 2.6 * s : 1.7 * s;
+            const hornColor = visual === 'horned' ? '#f6e2b8' : '#8b4be8';
+            curvedHorn(ctx, -18 * s, -20 * s, -1, hornScale, hornColor);
+            curvedHorn(ctx, 18 * s, -20 * s, 1, hornScale, hornColor);
             ctx.beginPath(); ctx.ellipse(23 * s, 7 * s, 6 * s, 8 * s, -0.4, 0, Math.PI * 2);
-            fillStroke(ctx, '#7d6cd6', lw * 0.8);
+            fillStroke(ctx, visual === 'horned' ? '#d96b4f' : '#7d6cd6', lw * 0.8);
             bigCyclopsEye(ctx, 1 * s, -6 * s, 10 * s, '#2f8fe6');
             fangGrin(ctx, 1 * s, 10 * s, 26 * s);
             skullStaff(ctx, 29 * s, 5 * s, 1.45 * s);
-        } else if (tp.id === 'shield') {
+        } else if (visual === 'shield') {
             // 裂盾守卫：蓝色重甲独眼 + 大塔盾 + 弯角
             rr(ctx, -16 * s, 14 * s, 11 * s, 9 * s, 3 * s); fillStroke(ctx, '#3a76b8', lw * 0.8);
             rr(ctx, 5 * s, 14 * s, 11 * s, 9 * s, 3 * s); fillStroke(ctx, '#3a76b8', lw * 0.8);
@@ -549,7 +552,7 @@ window.SR = window.SR || {};
             ctx.closePath(); fillStroke(ctx, '#dce8ff', lw);
             ctx.fillStyle = '#5cc8ff'; drawStar(ctx, 0, -3 * s, 7 * s, 3 * s); ctx.fill();
             ctx.restore();
-        } else if (tp.id === 'mitigation') {
+        } else if (visual === 'lich') {
             // 铁壁巫妖：尖刺冠骷髅 + 发光双眼 + 紫袍 + 骷髅法杖
             ctx.beginPath();
             ctx.moveTo(-22 * s, -2 * s); ctx.lineTo(-26 * s, 26 * s);
@@ -576,6 +579,38 @@ window.SR = window.SR || {};
             ctx.shadowBlur = 0;
             fangGrin(ctx, 0, -2 * s, 16 * s);
             skullStaff(ctx, 27 * s, 5 * s, 1.5 * s);
+        } else if (visual === 'goblin') {
+            // 哥布林王：尖耳绿皮 + 兜帽 + 王冠 + 獠牙坏笑 + 弯弓
+            ctx.beginPath();
+            ctx.moveTo(-22 * s, -8 * s); ctx.lineTo(-40 * s, -20 * s);
+            ctx.lineTo(-24 * s, 4 * s); ctx.closePath(); fillStroke(ctx, '#8fc76b', lw * 0.9);
+            ctx.beginPath();
+            ctx.moveTo(22 * s, -8 * s); ctx.lineTo(40 * s, -20 * s);
+            ctx.lineTo(24 * s, 4 * s); ctx.closePath(); fillStroke(ctx, '#8fc76b', lw * 0.9);
+            ctx.beginPath(); ctx.arc(0, -6 * s, 24 * s, 0, Math.PI * 2);
+            fillStroke(ctx, '#8fc76b', lw);
+            celShadow(ctx, 0, -4 * s, 24 * s, 0.22);
+            gloss(ctx, -12 * s, -16 * s, 6 * s, 3 * s);
+            ctx.beginPath();
+            ctx.moveTo(-24 * s, -14 * s); ctx.quadraticCurveTo(0, -37 * s, 24 * s, -14 * s);
+            ctx.quadraticCurveTo(0, -23 * s, -24 * s, -14 * s);
+            ctx.closePath(); fillStroke(ctx, '#5a4a8c', lw * 0.85);
+            for (const ex of [-8 * s, 8 * s]) {
+                ctx.fillStyle = '#fff8e1';
+                ctx.beginPath(); ctx.arc(ex, -7 * s, 6 * s, 0, Math.PI * 2);
+                fillStroke(ctx, '#fff8e1', lw * 0.7);
+                ctx.fillStyle = '#2b2049';
+                ctx.beginPath(); ctx.arc(ex + 1.5 * s, -7 * s, 3 * s, 0, Math.PI * 2); ctx.fill();
+            }
+            fangGrin(ctx, 0, 9 * s, 24 * s);
+            ctx.beginPath();
+            ctx.moveTo(-12 * s, -26 * s); ctx.lineTo(-9 * s, -37 * s);
+            ctx.lineTo(-3 * s, -30 * s); ctx.lineTo(2 * s, -39 * s);
+            ctx.lineTo(8 * s, -30 * s); ctx.lineTo(13 * s, -36 * s);
+            ctx.lineTo(14 * s, -25 * s); ctx.closePath();
+            fillStroke(ctx, '#ffd54f', lw * 0.75);
+            ctx.strokeStyle = '#5c3d2e'; ctx.lineWidth = 3 * s;
+            ctx.beginPath(); ctx.arc(28 * s, 4 * s, 16 * s, -1.15, 1.15); ctx.stroke();
         } else {
             // 星陨法核：悬浮星核 + 发光独眼 + 环绕星屑
             for (let i = 0; i < 5; ++i) {

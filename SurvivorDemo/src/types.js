@@ -92,7 +92,6 @@ window.SR = window.SR || {};
                 after = before + delta;
             }
             if (key === 'critRate') after = Math.min(C.stats.critRateCap, after);
-            if (key === 'cdr') after = Math.min(C.stats.cdrCap, after);
             if (key === 'lifesteal') after = Math.min(C.stats.lifestealCap, after);
             cards.push({
                 id: 'card_' + key,
@@ -109,11 +108,35 @@ window.SR = window.SR || {};
         return cards;
     };
 
+    /* 三选一升级：未选定专属流派时必带 1 张角色特色卡（选一后另一分支不再刷新） */
+    SR.drawUpgradeOptions = function (rng, stats, luck, signatureChoice, count) {
+        const n = count || C.cards.choicesPerLevel;
+        const statCards = SR.drawStatCards(rng, stats, luck, n);
+        const pool = C.signatureCards[stats.signatureChar || 'reginald'] || [];
+        if (signatureChoice || !pool.length) return statCards;
+        const pick = pool[Math.floor(rng.next() * pool.length)];
+        const inc = SR.rollCardIncrease(rng, luck);
+        return [{
+            kind: 'signature',
+            id: pick.id,
+            statKey: null,
+            statName: pick.name,
+            icon: pick.icon,
+            desc: pick.desc,
+            inc: inc,
+            tier: SR.cardTierFor(inc),
+            before: 0,
+            after: 1,
+            delta: 1,
+        }].concat(statCards.slice(0, n - 1));
+    };
+
     SR.formatStat = function (key, value) {
         const meta = C.statMeta[key];
         if (!meta) return String(value);
         if (meta.format === 'percent') return Math.round(value * 1000) / 10 + '%';
         if (meta.format === 'mult') return '×' + value.toFixed(2);
+        if (meta.format === 'interval') return '×' + value.toFixed(2);
         if (meta.format === 'duration') return (Math.round(value * 10) / 10) + 's';
         return String(Math.round(value));
     };
@@ -121,7 +144,9 @@ window.SR = window.SR || {};
     SR.formatStatDelta = function (key, delta) {
         const meta = C.statMeta[key];
         if (!meta) return '+' + delta;
-        if (key === 'attackIntervalMult') return '-' + (Math.round(-delta * 1000) / 10) + '%';
+        if (key === 'attackIntervalMult' || (meta && meta.format === 'interval')) {
+            return '-' + (Math.round(-delta * 1000) / 10) + '%';
+        }
         if (meta.format === 'duration') return '+' + (Math.round(delta * 10) / 10) + 's';
         if (meta.format === 'percent') return '+' + (Math.round(delta * 1000) / 10) + '%';
         if (meta.format === 'mult') return '+×' + delta.toFixed(2);
@@ -140,5 +165,23 @@ window.SR = window.SR || {};
 
     SR.fusionFor = function (id) {
         return C.fusion.options.find(function (f) { return f.id === id; }) || null;
+    };
+
+    /* 镜头：首领战时将首领与玩家同时纳入视野，避免被顶部 Boss 血条遮挡 */
+    SR.cameraFor = function (game) {
+        const viewW = C.canvas.viewWidth;
+        const viewH = C.canvas.viewHeight;
+        let fx = game.player.x;
+        let fy = game.player.y;
+        let yOffset = viewH / 2;
+        if (game.boss) {
+            fx = game.boss.x * 0.7 + fx * 0.3;
+            fy = game.boss.y * 0.7 + fy * 0.3;
+            yOffset = viewH * 0.52;
+        }
+        return {
+            x: Math.max(0, Math.min(Math.max(0, C.canvas.roomWidth - viewW), fx - viewW / 2)),
+            y: Math.max(0, Math.min(Math.max(0, C.canvas.roomHeight - viewH), fy - yOffset)),
+        };
     };
 })(window.SR);

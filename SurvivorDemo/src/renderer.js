@@ -37,10 +37,9 @@ window.SR = window.SR || {};
             const ctx = this.ctx;
             const viewW = C.canvas.viewWidth;
             const viewH = C.canvas.viewHeight;
-            const roomW = C.canvas.roomWidth;
-            const roomH = C.canvas.roomHeight;
-            const camX = clamp(game.player.x - viewW / 2, 0, Math.max(0, roomW - viewW));
-            const camY = clamp(game.player.y - viewH / 2, 0, Math.max(0, roomH - viewH));
+            const cam = SR.cameraFor(game);
+            const camX = cam.x;
+            const camY = cam.y;
             this.camX = camX;
             this.camY = camY;
 
@@ -53,6 +52,7 @@ window.SR = window.SR || {};
 
             this.drawRoom(ctx, game);
             this.drawZone(ctx, game);
+            this.drawHazards(ctx, game);
             this.drawObstacles(ctx, game);
             this.drawPortals(ctx, game);
             this.drawProps(ctx, game);
@@ -60,6 +60,7 @@ window.SR = window.SR || {};
             this.drawEnemies(ctx, game);
             if (game.boss) this.drawBoss(ctx, game.boss);
             this.drawProjectiles(ctx, game);
+            this.drawMeteors(ctx, game);
             this.drawEffects(ctx, game);
             this.drawPlayer(ctx, game);
             this.drawFloats(ctx, game);
@@ -196,6 +197,31 @@ window.SR = window.SR || {};
                 ctx.fillText('⚠ 领域灼烧 · 角色承伤中', 0, -z.r - 34);
             }
             ctx.restore();
+        }
+
+        /* 地面危险区：Boss 冲击波、友方震地波、太阳灼场 */
+        drawHazards(ctx, game) {
+            for (const h of game.hazards) {
+                ctx.save();
+                if (h.type === 'shockwave') {
+                    ctx.strokeStyle = h.color || '#ff5d73';
+                    ctx.lineWidth = h.friendly ? 6 : 8;
+                    ctx.globalAlpha = 0.75;
+                    ctx.shadowColor = h.color || '#ff5d73';
+                    ctx.shadowBlur = 14;
+                    ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2); ctx.stroke();
+                } else if (h.type === 'sun_field') {
+                    ctx.fillStyle = 'rgba(255, 190, 79, 0.2)';
+                    ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2); ctx.fill();
+                    ctx.strokeStyle = '#ffbe4f';
+                    ctx.lineWidth = 2.5;
+                    ctx.setLineDash([10, 8]);
+                    ctx.lineDashOffset = -this.time * 40;
+                    ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2); ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+                ctx.restore();
+            }
         }
 
         drawObstacles(ctx, game) {
@@ -391,6 +417,39 @@ window.SR = window.SR || {};
                     ctx.beginPath(); ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2); ctx.fill();
                     ctx.strokeStyle = '#352b52'; ctx.lineWidth = 1; ctx.stroke();
                 }
+                ctx.restore();
+            }
+        }
+
+        /* 星体法师：落点预警圈 + 从敌人头顶坠落的发光星体 */
+        drawMeteors(ctx, game) {
+            for (const m of game.meteors) {
+                ctx.save();
+                const progress = clamp(1 - (m.ty - m.y) / 340, 0, 1);
+                ctx.strokeStyle = 'rgba(181, 124, 255, ' + (0.35 + progress * 0.55) + ')';
+                ctx.lineWidth = 2 + progress * 2;
+                ctx.setLineDash([8, 6]);
+                ctx.beginPath(); ctx.arc(m.tx, m.ty, m.blastRadius, 0, Math.PI * 2); ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.strokeStyle = 'rgba(255, 255, 255, ' + (0.25 + progress * 0.5) + ')';
+                ctx.lineWidth = 9;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(m.x, m.y - 58);
+                ctx.lineTo(m.x, m.y);
+                ctx.stroke();
+                ctx.shadowColor = '#b57cff'; ctx.shadowBlur = 22;
+                ctx.fillStyle = '#e5d6ff';
+                ctx.strokeStyle = '#4b3678'; ctx.lineWidth = 2;
+                ctx.beginPath();
+                for (let i = 0; i < 10; ++i) {
+                    const a = (i / 10) * Math.PI * 2 + this.time * 4;
+                    const r = i % 2 === 0 ? m.radius : m.radius * 0.45;
+                    const px = m.x + Math.cos(a) * r;
+                    const py = m.y + Math.sin(a) * r;
+                    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                }
+                ctx.closePath(); ctx.fill(); ctx.stroke();
                 ctx.restore();
             }
         }

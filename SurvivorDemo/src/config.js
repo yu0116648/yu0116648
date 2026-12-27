@@ -28,7 +28,7 @@ window.SR = window.SR || {};
             dashCooldown: 6.0,          // 减少闪避频率
             dashDuration: 0.14,
             dashSpeedMult: 2.2,
-            attackInterval: 0.72,       // 自动攻击基础间隔（受冷却缩减影响）
+            attackInterval: 0.72,       // 自动攻击基础间隔（受减少攻击间隔卡影响）
         },
 
         // 8 项基础属性 + 吸血 / 回血 / 磁铁三项机制属性
@@ -42,8 +42,7 @@ window.SR = window.SR || {};
             moveSpeed: 200,
             luck: 10,
             attackRange: 150,           // 缩小的自动攻击半径，需主动贴近怪物
-            cdr: 0,
-            attackIntervalMult: 1.0,    // 攻击间隔系数，越小攻击越快
+            attackIntervalMult: 1.0,    // 攻击间隔系数，越小攻击越快（取代原冷却缩减卡）
             attackIntervalMultMin: 0.35,
             attackIntervalCardFactor: 0.5, // 卡面增幅的 50% 用于缩减攻击间隔
             lifesteal: 0,               // 造成伤害时按比例吸血
@@ -56,7 +55,6 @@ window.SR = window.SR || {};
             normalBaseFactor: 0.5,
             damageScale: 0.35,          // 伤害系数：初始常规伤害 ≈ 31，暴击 ≈ 46
             critRateCap: 0.95,
-            cdrCap: 0.65,
             lifestealCap: 0.25,
             lifestealSingleCap: 0.05,   // 单次吸血 ≤ 5% 最大生命
             lifestealCardBudget: 0.20,  // 每张吸血卡累计回复上限 ≤ 20% 最大生命
@@ -71,9 +69,8 @@ window.SR = window.SR || {};
             moveSpeed: { name: '移速', format: 'int', cardBase: 200, desc: '角色移动速度（px/s）' },
             luck: { name: '幸运', format: 'int', cardBase: 10, desc: '提高抽取高品质卡牌概率' },
             attackRange: { name: '攻击范围', format: 'int', cardBase: 150, desc: '自动攻击可命中的距离' },
-            cdr: { name: '冷却缩减', format: 'percent', cardBase: 0.10, desc: '缩短自动攻击间隔' },
-            attackIntervalMult: { name: '攻击间隔', format: 'percent', cardBase: 1.0,
-                desc: '降低攻击间隔系数（下限 35%），提升出手频率' },
+            attackIntervalMult: { name: '减少攻击间隔', format: 'interval', cardBase: 1.0,
+                desc: '降低攻击间隔系数（下限 35%），出手更快，取代冷却缩减' },
             lifesteal: { name: '吸血', format: 'percent', cardBase: 0.06, desc: '击伤怪物回血，单次 ≤5%、全局累计 ≤20% 最大生命' },
             regen: { name: '回血', format: 'percent', cardBase: 0.02, desc: '每秒按最大生命比例回复，最多回至 75% 生命' },
             magnet: { name: '磁铁', format: 'duration', cardBase: 15, desc: '激活 15 秒经验球吸附，卡面增幅扩大吸附范围' },
@@ -83,7 +80,7 @@ window.SR = window.SR || {};
         cards: {
             choicesPerLevel: 3,
             statKeys: ['baseDamage', 'skillDamage', 'critRate', 'critDamage', 'moveSpeed', 'luck',
-                'attackRange', 'cdr', 'attackIntervalMult', 'lifesteal', 'regen', 'magnet'],
+                'attackRange', 'attackIntervalMult', 'lifesteal', 'regen', 'magnet'],
             attackRangeSkipChance: 0.72, // 大幅降低「攻击范围」卡出现概率
             minIncrease: 0.10,
             maxIncrease: 0.50,
@@ -184,7 +181,7 @@ window.SR = window.SR || {};
         weapons: {
             astral_orb: {
                 name: '星体法球', type: 'ranged', icon: '✦', color: '#a78bfa',
-                desc: '自动追踪法球，随等级解锁分裂与连发',
+                desc: '从敌人头顶召唤星体砸落，随等级增加星体数与爆炸威力',
             },
             arcane_greatsword: {
                 name: '奥术阔剑', type: 'melee', icon: '⚔', color: '#b8dcff',
@@ -215,6 +212,53 @@ window.SR = window.SR || {};
             name: '单法术契约',
         },
 
+        // 三关卡三首领：计时只累计非首领战的用户游戏时间（秒）
+        progression: {
+            stages: 3,
+            bossTimes: [300, 720, 1200],         // 5 / 12 / 20 分钟触发首领
+            stageDifficulty: [1.0, 1.35, 1.8],   // 关卡怪物属性成长倍率
+            endlessBossInterval: 480,            // 无尽模式每隔 8 分钟非首领战时间再刷首领
+            waveTargetGrowth: 1.2,
+            waveTargetCap: 18,
+            astralCountBonus: 2,                 // 星体法师「星群增殖」额外星体数
+            astralBlastMult: 1.45,               // 星体法师「星陨爆裂」爆炸半径倍率
+            astralBlastDamageMult: 1.15,
+            moonFrostPierceBonus: 2,
+            sunChainDelay: 0.28,
+            sunChainRadiusMult: 1.35,
+            sunChainDamageMult: 0.7,
+            greatswordExtraSwings: 2,
+            greatswordExtraDamageMult: 0.65,
+        },
+
+        // 角色专属流派卡：同一角色两条分支互斥，选一条后另一条本局不再刷新
+        signatureCards: {
+            reginald: [
+                { id: 'astral_count', name: '星群增殖', icon: '✦',
+                    desc: '每次召唤额外 +2 颗星体砸向敌人（星体雨流派）' },
+                { id: 'astral_blast', name: '星陨爆裂', icon: '💥',
+                    desc: '星体落地爆炸范围 +45%（大范围轰炸流派）' },
+            ],
+            ludwig: [
+                { id: 'greatsword_count', name: '双剑旋风', icon: '⚔',
+                    desc: '每次挥剑追加 2 段旋转斩击（连斩流派）' },
+                { id: 'greatsword_shock', name: '震地重斩', icon: '🗡',
+                    desc: '每 3 次抖剑释放震地冲击波并提升伤害（爆发流派）' },
+            ],
+            sun_mage: [
+                { id: 'sun_field', name: '日冕灼场', icon: '☀',
+                    desc: '太阳脉冲留下 4 秒灼烧地面（持续灼烧流派）' },
+                { id: 'sun_chain', name: '耀斑连爆', icon: '🔥',
+                    desc: '太阳脉冲追加一次更大范围的二次引爆（连爆流派）' },
+            ],
+            moon_mage: [
+                { id: 'moon_count', name: '双月回旋', icon: '☾',
+                    desc: '新月回旋镖额外 +1 枚且穿透 +1（月刃清杂流派）' },
+                { id: 'moon_frost', name: '月蚀领域', icon: '❄',
+                    desc: '月刃附加减速与腐蚀、穿透 +2（控场流派）' },
+            ],
+        },
+
         characters: [
             {
                 id: 'reginald', name: '雷金纳德', title: '星体法师', icon: '✦',
@@ -222,8 +266,8 @@ window.SR = window.SR || {};
                 hpMult: 1, armor: 0, damageReduction: 0, sunDamage: 0, moonDamage: 0,
                 talentStats: { luck: 25 },
                 color: '#9c88ff', hair: '#7b68ee', outfit: '#5b4bc4',
-                desc: '追踪星体法球自动清杂，天赋 +幸运，新手友好。',
-                talent: '+幸运值 · 专属星体法球（追踪、分裂/连发）',
+                desc: '召唤星体从敌人头顶砸落，天赋 +幸运，新手友好。',
+                talent: '+幸运值 · 专属星体法球（头顶召唤星体砸落）',
             },
             {
                 id: 'ludwig', name: '路德维希', title: '大宝剑', icon: '⚔',
@@ -262,7 +306,7 @@ window.SR = window.SR || {};
                 { id: 'wind_boots', name: '疾风短靴', icon: '✧', desc: '移速 +12%', stat: 'moveSpeed', mult: 1.12 },
                 { id: 'greed_ring', name: '贪婪指环', icon: '◈', desc: '幸运 +18', stat: 'luck', add: 18 },
                 { id: 'life_crystal', name: '生命结晶', icon: '♥', desc: '最大生命 +25 并回复', hpAdd: 25 },
-                { id: 'hourglass', name: '冷却沙漏', icon: '⌛', desc: '冷却缩减 +10%', stat: 'cdr', add: 0.10 },
+                { id: 'hourglass', name: '疾速沙漏', icon: '⌛', desc: '攻击间隔 -10%', stat: 'attackIntervalMult', mult: 0.90 },
                 { id: 'sun_emblem', name: '日轮徽章', icon: '☀', desc: '基础伤害 +15%', stat: 'baseDamage', mult: 1.15 },
             ],
             scrolls: [
@@ -281,40 +325,61 @@ window.SR = window.SR || {};
         ],
 
         boss: {
-            hpPerFloor: 0.25,
             baseHpScale: 0.65,
-            damagePerFloor: 0.12,
             enrageTime: 165,
             phase2Time: 80,
             phase2HpRatio: 0.5,
+            enrageAttackSpeedMult: 1.35,
             reinforceMin: 14,
             reinforceMax: 18,
-            zoneDamage: 3,              // 站在大 Boss 领域内每秒承伤
-            zoneMiniDamage: 2,          // 站在小 Boss 领域内每秒承伤
+            zoneDamage: 3,              // 站在首领领域内每秒承伤
             zoneDamageInterval: 1.0,
-            // 5 波怪潮结束后先刷小 Boss，击败后再刷 5 波，最后刷大 Boss
-            mini: {
-                id: 'mini', name: '裂隙守卫', hp: 340, shield: 0, dr: 0.10,
-                speed: 68, radius: 24, attackInterval: 2.0, damage: 8,
-                color: '#ffb04f', mechanic: '小 Boss：环形弹幕，击败后开启第二波怪潮',
-            },
-            templates: [
-                {
-                    id: 'shield', name: '裂盾守卫', hp: 1450, shield: 560,
-                    shieldDR: 0.7, brokenVulnerable: 0.45, brokenDuration: 5,
-                    shieldRegen: 16, speed: 78, radius: 34, attackInterval: 1.5,
-                    color: '#5cc8ff', mechanic: '护盾存在时减伤 70%；爆炸与腐蚀可高效破盾',
-                },
-                {
-                    id: 'mitigation', name: '铁壁巫妖', hp: 1550, shield: 0,
-                    dr: 0.45, speed: 84, radius: 32, attackInterval: 1.3,
-                    color: '#9bd65f', mechanic: '常驻减伤 45%；腐蚀层数可降低减伤',
-                },
-                {
-                    id: 'barrage', name: '星陨法核', hp: 1350, shield: 0,
-                    dr: 0, speed: 94, radius: 30, attackInterval: 2.8, homingInterval: 5,
-                    color: '#ff7a59', mechanic: '环形弹幕 + 追踪弹，靠走位穿过缺口',
-                },
+            // 8 种攻击方式，首领随机施展其中 4 种
+            patterns: ['ring', 'spiral', 'homing', 'charge', 'summon', 'shockwave', 'beam', 'shield'],
+            // 内部 10 个首领，同一局随机抽取且已出现过的不重复
+            roster: [
+                { id: 'cyclops_shaman', name: '独眼萨满·摩洛克', visual: 'cyclops', hp: 1150, shield: 0, dr: 0.05,
+                    speed: 74, radius: 30, attackInterval: 1.9, damage: 10, color: '#9c88ff',
+                    mechanic: '骷髅法杖召唤环弹与追踪弹，随机展开灼烧结界',
+                    attacks: ['ring', 'homing', 'summon', 'shockwave'] },
+                { id: 'shield_guard', name: '裂盾守卫·阿克琉', visual: 'shield', hp: 1400, shield: 520, dr: 0.10,
+                    shieldDR: 0.7, brokenVulnerable: 0.45, brokenDuration: 5, shieldRegen: 16,
+                    speed: 70, radius: 34, attackInterval: 1.8, damage: 11, color: '#5cc8ff',
+                    mechanic: '护盾减伤 70%，持盾冲撞并释放环形冲击波',
+                    attacks: ['ring', 'charge', 'shield', 'shockwave'] },
+                { id: 'iron_lich', name: '铁壁巫妖·维萨', visual: 'lich', hp: 1500, shield: 0, dr: 0.35,
+                    speed: 76, radius: 32, attackInterval: 1.6, damage: 11, color: '#9bd65f',
+                    mechanic: '常驻减伤 35%，螺旋弹幕与扫射死亡光线',
+                    attacks: ['spiral', 'beam', 'summon', 'homing'] },
+                { id: 'star_core', name: '星陨法核·塞拉', visual: 'core', hp: 1280, shield: 0, dr: 0,
+                    speed: 88, radius: 30, attackInterval: 2.2, damage: 10, color: '#ff7a59',
+                    mechanic: '旋转星屑螺旋弹幕 + 追踪星弹，走位穿过缺口',
+                    attacks: ['spiral', 'homing', 'ring', 'beam'] },
+                { id: 'horn_breaker', name: '裂角狂兽·格罗', visual: 'horned', hp: 1320, shield: 0, dr: 0.08,
+                    speed: 92, radius: 32, attackInterval: 1.7, damage: 13, color: '#ff9f7a',
+                    mechanic: '高速蓄力冲撞，落地掀起扩散震波',
+                    attacks: ['charge', 'shockwave', 'ring', 'summon'] },
+                { id: 'goblin_king', name: '哥布林王·吱吱', visual: 'goblin', hp: 1180, shield: 0, dr: 0,
+                    speed: 90, radius: 29, attackInterval: 1.5, damage: 9, color: '#a2e07a',
+                    mechanic: '持续召唤哥布林援军并乱射弯弓箭雨',
+                    attacks: ['summon', 'homing', 'ring', 'beam'] },
+                { id: 'frost_oracle', name: '霜语先知·莉娜', visual: 'lich', hp: 1220, shield: 180, dr: 0.12,
+                    shieldRegen: 12, speed: 72, radius: 30, attackInterval: 1.8, damage: 10, color: '#6dd8ff',
+                    mechanic: '冰晶螺旋与寒霜扫射，周期性加固护盾',
+                    attacks: ['spiral', 'shockwave', 'beam', 'shield'] },
+                { id: 'flame_jester', name: '焰影小丑·派PI', visual: 'cyclops', hp: 1200, shield: 0, dr: 0,
+                    speed: 96, radius: 28, attackInterval: 1.4, damage: 9, color: '#ff5d73',
+                    mechanic: '高频率环形与螺旋火弹，穿插突进冲撞',
+                    attacks: ['ring', 'spiral', 'charge', 'homing'] },
+                { id: 'void_weaver', name: '虚空织者·诺尔', visual: 'core', hp: 1350, shield: 0, dr: 0.10,
+                    speed: 78, radius: 31, attackInterval: 1.7, damage: 11, color: '#b57cff',
+                    mechanic: '虚空射线 + 追踪裂隙弹，召唤虚空生物',
+                    attacks: ['beam', 'homing', 'summon', 'spiral'] },
+                { id: 'titan_warden', name: '星穹巨像·泰坦', visual: 'shield', hp: 1650, shield: 380, dr: 0.20,
+                    shieldDR: 0.5, brokenVulnerable: 0.4, brokenDuration: 5, shieldRegen: 14,
+                    speed: 62, radius: 36, attackInterval: 2.0, damage: 14, color: '#ffd54f',
+                    mechanic: '重甲护盾 + 大范围震波与碾压冲撞',
+                    attacks: ['shockwave', 'charge', 'ring', 'shield'] },
             ],
         },
 

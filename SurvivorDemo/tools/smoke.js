@@ -32,8 +32,9 @@ assert(baseStats.critDamage === 1.5, 'initial crit damage multiplier');
 assert(expectedNormal < C.enemies.slime.hp && expectedNormal > C.enemies.slime.hp * 0.4,
     'initial damage needs multiple hits to kill a basic slime');
 assert(C.stats.attackRange <= 160 && C.stats.attackRange >= 120, 'compact attack range');
-assert(Object.keys(C.statMeta).length === 12,
-    '8 base attributes plus lifesteal, regen, attack interval and magnet');
+assert(Object.keys(C.statMeta).length === 11 && !('cdr' in C.statMeta) &&
+    C.statMeta.attackIntervalMult.name === '减少攻击间隔',
+    '11 attributes: 8 base plus lifesteal, regen, reduced attack interval and magnet');
 const dmg = new SR.Game({ seed: 'dmg', characterId: 'reginald', themeId: 'hall' });
 dmg.stats.critRate = 0;
 assert(Math.abs(dmg.computeHitDamage(false, null).value - expectedNormal) < 1e-6, 'normal hit from stats');
@@ -290,63 +291,75 @@ assert(chestGame.props.chest === null && chestGame.chestRespawn === C.bonuses.ch
 chestGame.updateProps(C.bonuses.chestRespawn + 0.1);
 assert(!!chestGame.props.chest && chestGame.chestRespawn === 0, 'chest respawns after cooldown');
 
-// 8c. 五张地图难度递增 + 5 波 → 小 Boss → 5 波 → 大 Boss → 下一房 / 新地图 / 最终胜利
-assert(C.dungeon.floors === 5 && C.dungeon.mapOrder.length === 5, 'five selectable maps');
-assert(C.dungeon.wavesPerPhase === 5 && C.dungeon.roomsPerMap === 2, '5 waves per phase, 2 rooms per map');
+// 8c. 三关卡三首领：5 / 12 / 20 分钟非首领战时间触发；首领战时长不计入下一次倒计时
+assert(C.dungeon.mapOrder.length === 5, 'five selectable maps');
 for (let i = 1; i < C.dungeon.mapOrder.length; ++i) {
     assert(C.dungeon.themes[C.dungeon.mapOrder[i]].difficulty >
         C.dungeon.themes[C.dungeon.mapOrder[i - 1]].difficulty, 'map difficulty increases');
 }
-const flow = new SR.Game({ seed: 'wave-flow', characterId: 'reginald', themeId: 'hall' });
-assert(flow.stage === 'waves' && flow.wave === 1, 'run starts with wave 1');
-for (let w = 1; w <= C.dungeon.wavesPerPhase; ++w) {
-    assert(flow.stage === 'waves' && flow.wave === w, 'first 5 waves progress');
-    flow.enemies = [];
-    flow.waveSpawned = flow.waveTarget;
-    flow.advanceWave();
-}
-assert(flow.stage === 'mini_boss' && flow.boss.isMiniBoss && flow.zone.color === '#ffb04f',
-    'mini boss spawns after 5 waves with distinct zone');
+assert(C.progression.stages === 3 && C.progression.bossTimes.join(',') === '300,720,1200',
+    '3 timed bosses at 5 / 12 / 20 minutes of player game time');
+assert(C.progression.stageDifficulty[0] < C.progression.stageDifficulty[1] &&
+    C.progression.stageDifficulty[1] < C.progression.stageDifficulty[2],
+    '3 stages with increasing monster difficulty');
+const flow = new SR.Game({ seed: 'timeline-flow', characterId: 'reginald', themeId: 'hall' });
+assert(flow.stage === 'waves' && flow.stageClock === 0 && flow.nextBossAt === 300,
+    'run starts on wave 1 with first boss at 5 minutes');
+flow.stageClock = 300;
+flow.player.hp = flow.player.maxHp = 100000;
+flow.update(1 / 60);
+assert(!!flow.boss && flow.stage === 'boss' && flow.phase === 'playing',
+    'boss spawns when stageClock reaches 5 minutes');
+const clockAtBoss = flow.stageClock;
+const nextAtBoss = flow.nextBossAt;
+for (let i = 0; i < 600; ++i) flow.update(1 / 60);
+assert(Math.abs(flow.stageClock - clockAtBoss) < 1e-6 && flow.nextBossAt === nextAtBoss &&
+    Math.abs(flow.bossTime - 10) < 0.05, 'boss fight time is excluded from next boss countdown');
 flow.boss.hp = 0;
 flow.finishBoss();
-assert(flow.stage === 'waves2' && flow.wave === 1 && !flow.boss, 'mini boss defeat starts second 5 waves');
-for (let w = 1; w <= C.dungeon.wavesPerPhase; ++w) {
-    assert(flow.stage === 'waves2' && flow.wave === w, 'second 5 waves progress');
-    flow.enemies = [];
-    flow.waveSpawned = flow.waveTarget;
-    flow.advanceWave();
-}
-assert(flow.stage === 'boss' && !flow.boss.isMiniBoss && flow.zone.color === '#ff5d73',
-    'big boss spawns after second 5 waves');
+flow.stats.baseDamage = 233;
+flow.spellLevel = 7;
+flow.elements.push('fire');
+flow.fusions.push('overload');
+flow.relics.push(C.bonuses.relics[0]);
+flow.cards.push({ statKey: 'baseDamage', delta: 133, tier: C.cards.tiers[0] });
+assert(flow.phase === 'boss_clear' && flow.clearedBosses === 1 && flow.nextBossAt === 720,
+    'boss 1 defeat offers end/next-stage and schedules boss 2 at 12 min non-boss time');
+const runTimeBeforeNext = flow.runTime;
+const scaleBeforeNext = flow.timeScale().hp;
+flow.player.hp = 30;
+flow.nextStage();
+assert(flow.phase === 'playing' && flow.stageIndex === 1 && flow.stats.baseDamage === 233 &&
+    flow.spellLevel === 7 && flow.elements[0] === 'fire' && flow.fusions[0] === 'overload' &&
+    flow.relics.length === 1 && flow.player.hp > 30, 'next stage keeps character attributes and heals');
+assert(flow.runTime === runTimeBeforeNext && flow.timeScale().hp >= scaleBeforeNext &&
+    flow.mapDifficulty() > 1.0, 'monster growth and stage difficulty are preserved');
+flow.stageClock = 720;
+flow.checkBossSchedule();
+assert(!!flow.boss && flow.usedBossIds.length === 2, 'boss 2 spawns at 12 min with a new boss');
 flow.boss.hp = 0;
 flow.finishBoss();
-assert(flow.phase === 'room_clear', 'big boss defeat clears room');
-const hpBeforeNext = (flow.player.hp = 30);
-flow.nextRoom();
-assert(flow.roomInFloor === 2 && flow.player.hp > hpBeforeNext && flow.stage === 'waves',
-    'nextRoom heals and starts next room');
-flow.startBoss(false);
+assert(flow.phase === 'boss_clear' && flow.clearedBosses === 2 && flow.nextBossAt === 1200,
+    'boss 2 defeat schedules boss 3 at 20 min non-boss time');
+flow.nextStage();
+assert(flow.stageIndex === 2 &&
+    flow.mapDifficulty() > C.progression.stageDifficulty[1] * C.dungeon.themes.hall.difficulty,
+    'stage 3 difficulty increases further');
+flow.stageClock = 1200;
+flow.checkBossSchedule();
+assert(!!flow.boss && flow.usedBossIds.length === 3, 'boss 3 spawns at 20 min');
 flow.boss.hp = 0;
 flow.finishBoss();
-assert(flow.phase === 'map_clear', 'finishing all rooms of a map opens next map');
-flow.nextMap();
-assert(flow.mapIndex === 1 && flow.map.name === '月影回廊' && flow.roomInFloor === 1 &&
-    flow.mapDifficulty() > 1.0, 'nextMap refreshes a harder map');
-const lastMap = new SR.Game({ seed: 'last-map', characterId: 'reginald', themeId: 'hall' });
-lastMap.mapIndex = C.dungeon.floors - 1;
-lastMap.floor = C.dungeon.floors;
-lastMap.map = C.dungeon.themes[C.dungeon.mapOrder[lastMap.mapIndex]];
-lastMap.roomInFloor = C.dungeon.roomsPerMap;
-lastMap.startBoss(false);
-lastMap.boss.hp = 0;
-lastMap.finishBoss();
-assert(lastMap.phase === 'victory_choice', 'defeating the last map big boss wins the game');
+assert(flow.phase === 'victory_choice' && flow.clearedBosses === 3,
+    'defeating all 3 bosses opens endless or settlement choice');
+flow.continueEndless();
+assert(flow.endlessMode === true && flow.endlessCycle === 1 && flow.phase === 'playing' &&
+    flow.nextBossAt > flow.stageClock, 'endless mode schedules a later non-repeating boss');
 
 // 8d. Boss 领域内角色承伤，离开领域立即停止
-assert(C.boss.zoneDamage > 0 && C.boss.zoneMiniDamage > 0 && C.boss.zoneDamageInterval > 0,
-    'boss zone damage configured');
+assert(C.boss.zoneDamage > 0 && C.boss.zoneDamageInterval > 0, 'boss zone damage configured');
 const zone = new SR.Game({ seed: 'zone-dmg', characterId: 'reginald', themeId: 'hall' });
-zone.startBoss(false);
+zone.startBoss();
 zone.player.x = zone.zone.x;
 zone.player.y = zone.zone.y;
 zone.player.hp = zone.player.maxHp;
@@ -377,6 +390,102 @@ assert(/code === 'Escape'[\s\S]*?togglePause\(\)/.test(uiSrc) &&
 assert(/Digit\(\[1-4\]\)/.test(uiSrc) && /KeyF/.test(uiSrc) && /Tab/.test(uiSrc) &&
     /KeyC/.test(uiSrc) && /KeyE/.test(uiSrc) && /KeyM/.test(uiSrc),
     'shortcut keys F / Tab / C / E / M / 1-4 bound');
+assert(/boss_clear/.test(uiSrc) && /nextStage\(\)/.test(uiSrc) && /victory_choice/.test(uiSrc),
+    'boss clear and victory choice keyboard/button flows bound');
+
+// 8f. 十首领池、至少六种随机攻击方式、同局不重复
+assert(C.boss.roster.length === 10 && C.boss.patterns.length >= 6, '10 bosses and 6+ attack patterns');
+const patternSet = new Set();
+for (const t of C.boss.roster) {
+    assert(t.attacks.length >= 4, 'each boss has 4+ attack patterns');
+    for (const p of t.attacks) patternSet.add(p);
+}
+assert(patternSet.size >= 6, '6+ distinct attack patterns used by the roster');
+const roster = new SR.Game({ seed: 'roster-check', characterId: 'reginald', themeId: 'hall' });
+const seenBosses = [];
+for (let i = 0; i < 10; ++i) {
+    const t = roster.pickBossTemplate();
+    assert(!!t && seenBosses.indexOf(t.id) < 0, 'boss never repeats within a run');
+    seenBosses.push(t.id);
+}
+assert(roster.pickBossTemplate() === null, 'pool exhausted after all 10 bosses appear');
+const patGame = new SR.Game({ seed: 'patterns-check', characterId: 'reginald', themeId: 'hall' });
+patGame.startBoss();
+const usedPatterns = new Set();
+for (let i = 0; i < 40; ++i) {
+    patGame.bossAttack(patGame.boss);
+    usedPatterns.add(patGame.boss.pattern);
+}
+assert(usedPatterns.size >= 4, 'boss randomly alternates multiple attack patterns');
+patGame.boss.enraged = true;
+patGame.updateBoss(0.05);
+assert(Number.isFinite(patGame.boss.attackTimer), 'boss enrage attack speed multiplier is finite');
+
+// 8g. 角色专属流派互斥卡与对应攻击流派
+assert(Object.keys(C.signatureCards).length === 4, 'all 4 characters have signature build cards');
+const sig = new SR.Game({ seed: 'signature', characterId: 'reginald', themeId: 'hall' });
+assert(sig.signatureChoice === null, 'no signature chosen initially');
+let sigPicked = false;
+for (let i = 0; i < 30; ++i) {
+    sig.openUpgradeChoices();
+    assert(sig.upgradeChoices.length === 3, '3 cards per upgrade');
+    const hasSig = sig.upgradeChoices.filter(function (c) { return c.kind === 'signature'; });
+    if (hasSig.length) {
+        assert(hasSig.length === 1, 'only one signature branch offered at a time');
+        sig.chooseUpgrade(sig.upgradeChoices.indexOf(hasSig[0]));
+        sigPicked = true;
+        break;
+    }
+    sig.chooseUpgrade(0);
+}
+assert(sigPicked && !!sig.signatureChoice, 'signature branch can be selected');
+for (let i = 0; i < 30; ++i) {
+    sig.openUpgradeChoices();
+    assert(!sig.upgradeChoices.some(function (c) { return c.kind === 'signature'; }),
+        'after choosing one branch the other never refreshes');
+    sig.phase = 'playing';
+}
+const meteorGame = new SR.Game({ seed: 'meteor', characterId: 'reginald', themeId: 'hall' });
+meteorGame.player.x = C.canvas.roomWidth / 2;
+meteorGame.player.y = C.canvas.roomHeight * 0.88;
+const dummy = meteorGame.spawnEnemy('slime', { x: meteorGame.player.x + 100, y: meteorGame.player.y });
+meteorGame.fireWeapon('astral_orb', dummy);
+assert(meteorGame.meteors.length > 0 && meteorGame.projectiles.length === 0,
+    'astral mage summons falling meteors above enemies instead of projectile barrage');
+assert(Math.abs(meteorGame.meteors[0].y - (dummy.y - 340)) < 1e-6 &&
+    meteorGame.meteors[0].tx === dummy.x && meteorGame.meteors[0].ty === dummy.y,
+    'meteor spawns above target and targets enemy position');
+const hpBeforeMeteor = dummy.hp;
+for (let i = 0; i < 60; ++i) meteorGame.updateMeteors(1 / 60);
+assert(dummy.hp < hpBeforeMeteor, 'falling meteor damages enemy on impact');
+const sunSig = new SR.Game({ seed: 'sun-sig', characterId: 'sun_mage', themeId: 'hall' });
+sunSig.signatureChoice = 'sun_field';
+sunSig.fireWeapon('sun_pulse', { x: sunSig.player.x + 40, y: sunSig.player.y });
+assert(sunSig.hazards.some(function (h) { return h.type === 'sun_field'; }),
+    'sun field build leaves burning ground');
+const moonSig = new SR.Game({ seed: 'moon-sig', characterId: 'moon_mage', themeId: 'hall' });
+moonSig.signatureChoice = 'moon_frost';
+moonSig.fireWeapon('crescent_boomerang', { x: moonSig.player.x + 80, y: moonSig.player.y });
+assert(moonSig.projectiles.length === 1 && moonSig.projectiles[0].moonFrost &&
+    moonSig.projectiles[0].pierce >= 6, 'moon frost build boosts pierce and applies frost/corrosion');
+const swordSig = new SR.Game({ seed: 'sword-sig', characterId: 'ludwig', themeId: 'hall',
+    attackMode: 'melee' });
+swordSig.signatureChoice = 'greatsword_shock';
+swordSig.swingCount = 2;
+swordSig.fireWeapon('arcane_greatsword', { x: swordSig.player.x + 30, y: swordSig.player.y });
+assert(swordSig.hazards.some(function (h) { return h.friendly && h.type === 'shockwave'; }),
+    'greatsword shock build emits shockwave');
+
+// 8h. 元素三选且排除已选元素
+const elGame = new SR.Game({ seed: 'elements', characterId: 'reginald', themeId: 'hall' });
+elGame.openElementChoices();
+assert(elGame.elementChoices.length === 3, 'element choice refreshes exactly 3 cards');
+const firstEl = elGame.elementChoices[0].id;
+elGame.chooseElement(0);
+elGame.openElementChoices();
+assert(elGame.elementChoices.length === 3 &&
+    elGame.elementChoices.every(function (e) { return e.id !== firstEl; }),
+    'already chosen element never appears on second choice');
 
 // 9. 帧循环、扩大地图、多岩石障碍、死亡归零与同种子可复现
 assert(C.canvas.roomWidth >= 2200 && C.canvas.roomHeight >= 1400, 'expanded rectangular hall');
@@ -401,7 +510,7 @@ function traceRun(seed) {
     const g = new SR.Game({ seed: seed, characterId: 'moon_mage', themeId: 'hall' });
     const trace = [g.roomType];
     let steps = 0;
-    while (steps++ < 4000 && g.phase !== 'result' && g.phase !== 'victory_choice') {
+    while (steps++ < 4000 && g.phase !== 'result') {
         if (g.phase === 'playing') {
             g.player.hp = g.player.maxHp;
             if (g.pendingChoices.length) {
@@ -415,8 +524,8 @@ function traceRun(seed) {
         else if (g.phase === 'upgrade') g.chooseUpgrade(0);
         else if (g.phase === 'element') g.chooseElement(0);
         else if (g.phase === 'fusion') g.chooseFusion(0);
-        else if (g.phase === 'room_clear') g.nextRoom();
-        else if (g.phase === 'map_clear') g.nextMap();
+        else if (g.phase === 'boss_clear') g.nextStage();
+        else if (g.phase === 'victory_choice') break;
         if (g.roomType !== trace[trace.length - 1]) trace.push(g.roomType);
     }
     return { trace: trace, boss: g.statsRuntime.bossType, seed: g.seedText };
@@ -428,4 +537,4 @@ assert(JSON.stringify(traceRun('seed-alpha')) !== JSON.stringify(traceRun('seed-
 assert(!!SR.Sprites.drawPlayer && !!SR.Sprites.drawEnemy && !!SR.Sprites.drawBoss &&
     !!SR.Sprites.drawProp && !!SR.Sprites.drawElementGlyph, 'anime sprite models and element glyphs present');
 
-console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / waves / mini-boss / big-boss / maps / reset / sprites');
+console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / maps / reset / sprites');

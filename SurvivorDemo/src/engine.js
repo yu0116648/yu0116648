@@ -24,8 +24,19 @@ window.SR = window.SR || {};
             const talent = this.character.talentStats || {};
             for (const key of Object.keys(talent)) this.stats[key] += talent[key];
             this.stats.critRate = clamp(this.stats.critRate, 0, C.stats.critRateCap);
-            this.stats.cdr = clamp(this.stats.cdr, 0, C.stats.cdrCap);
+            this.stats.signatureChar = this.character.id;
             this.magnetRadius = 0;          // 磁铁卡激活时的吸附半径
+            this.stageIndex = 0;            // 当前关卡 0..2
+            this.stageClock = 0;            // 累计非首领战用户游戏时间（秒）
+            this.nextBossAt = C.progression.bossTimes[0];
+            this.bossTime = 0;              // 当前首领战持续时间
+            this.clearedBosses = 0;
+            this.bossClearStep = 0;
+            this.usedBossIds = [];
+            this.signatureChoice = null;    // 已选角色专属流派卡（互斥）
+            this.meteors = [];              // 星体砸落
+            this.hazards = [];              // 冲击波 / 灼烧地面
+            this.pendingBlasts = [];        // 延迟二段引爆
 
             this.attackMode = options.attackMode || this.character.attackType;
             this.spellLevel = 1;
@@ -67,7 +78,7 @@ window.SR = window.SR || {};
             this.floor = this.mapIndex + 1;
             this.roomInFloor = 1;
             this.roomType = 'combat';
-            this.stage = 'waves';               // waves -> mini_boss -> waves2 -> boss
+            this.stage = 'waves';               // waves -> boss（时间触发，首领战计时暂停）
             this.wave = 1;
             this.waveTimer = 0;
             this.waveSpawned = 0;
@@ -108,15 +119,15 @@ window.SR = window.SR || {};
         /* ---------- 房间与地形 ---------- */
 
         roomKindFor() {
-            // 每张地图 2 房：首房带任务或精英额外奖励，次房为纯战斗房
-            if (this.roomInFloor === 1) {
-                return this.mapIndex % 2 === 0 ? 'quest' : 'elite';
-            }
+            // 三个关卡依次提供任务、精英与纯战斗房奖励
+            if (this.stageIndex === 0) return 'quest';
+            if (this.stageIndex === 1) return 'elite';
             return 'combat';
         }
 
         mapDifficulty() {
-            return this.map.difficulty * (1 + this.endlessCycle * C.endless.difficultyPerCycle);
+            const stageMult = C.progression.stageDifficulty[Math.min(this.stageIndex, C.progression.stages - 1)];
+            return this.map.difficulty * stageMult * (1 + this.endlessCycle * C.endless.difficultyPerCycle);
         }
 
         enterRoom(type, initial) {
@@ -130,6 +141,10 @@ window.SR = window.SR || {};
             this.pickups = [];
             this.floats = [];
             this.fx = [];
+            this.meteors = [];
+            this.hazards = [];
+            this.pendingBlasts = [];
+            this.bossTime = 0;
             this.portals = [];
             this.boss = null;
             this.quest = null;
@@ -166,8 +181,8 @@ window.SR = window.SR || {};
             }
 
             this.startPhase('waves');
-            this.setBanner(this.map.name + ' · 第 ' + this.roomInFloor + '/' + C.dungeon.roomsPerMap +
-                ' 房 · 第 1/' + C.dungeon.wavesPerPhase + ' 波怪潮', 1.8);
+            this.setBanner(this.map.name + ' · 关卡 ' + (this.stageIndex + 1) + '/' + C.progression.stages +
+                ' · 第 1 波怪潮', 1.8);
             this.emit();
         }
 
@@ -200,25 +215,32 @@ window.SR = window.SR || {};
             this.waveTimer = 0;
             this.waveSpawned = 0;
             this.spawnAccumulator = 0;
-            const n = C.dungeon.wavesPerPhase;
-            this.waveTarget = Math.max(4, Math.round((4 + this.wave * 1.6) *
-                this.map.waveMult * (1 + this.endlessCycle * 0.2)));
-            if (this.wave === 1 && this.stage === 'waves') {
-                this.setBanner(this.map.name + ' · 第 1/' + n + ' 波怪潮', 1.4);
-            } else {
-                this.setBanner('第 ' + this.wave + '/' + n + ' 波怪潮', 1.2);
-            }
+            this.waveTarget = Math.min(C.progression.waveTargetCap,
+                Math.max(4, Math.round((4 + this.wave * C.progression.waveTargetGrowth) *
+                    this.map.waveMult * (1 + this.endlessCycle * 0.2))));
+            this.setBanner('第 ' + this.wave + ' 波怪潮 · 下一首领 ' +
+                this.bossCountdownText(), 1.4);
+        }
+
+        bossCountdownText() {
+            if (this.boss) return '首领战中（计时暂停）';
+            if (this.clearedBosses >= C.progression.stages && !this.endlessMode) return '已通关';
+            if (this.usedBossIds.length >= C.boss.roster.length) return '首领已全部登场';
+            const left = Math.max(0, this.nextBossAt - this.stageClock);
+            const m = Math.floor(left / 60);
+            const s = Math.floor(left % 60);
+            return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
         }
 
         updateWaves(dt) {
-            if (this.phase !== 'playing') return;
+            if (this.phase !== 'playing' || this.boss) return;
             this.waveTimer += dt;
             const rate = C.spawn.waveSpawnRate * this.map.waveMult;
             this.spawnAccumulator += rate * dt;
             while (this.spawnAccumulator >= 1 && this.waveSpawned < this.waveTarget) {
                 this.spawnAccumulator -= 1;
                 if (this.enemies.length >= C.spawn.maxOnScreen) break;
-                const elite = this.wave === C.dungeon.wavesPerPhase && this.rng.chance(0.14);
+                const elite = this.wave % 5 === 0 && this.rng.chance(0.14);
                 if (this.spawnEnemyFromEdge(this.pickEnemyType(), elite)) this.waveSpawned++;
             }
             if (this.waveSpawned >= this.waveTarget &&
@@ -228,12 +250,8 @@ window.SR = window.SR || {};
         }
 
         advanceWave() {
-            if (this.wave < C.dungeon.wavesPerPhase) {
-                this.wave++;
-                this.startWave();
-                return;
-            }
-            this.startBoss(this.stage === 'waves');
+            this.wave++;
+            this.startWave();
         }
 
         buildObstacles() {
@@ -311,32 +329,19 @@ window.SR = window.SR || {};
             return null;
         }
 
-        nextRoom() {
-            if (this.phase !== 'room_clear') return;
-            this.roomInFloor++;
+        /* 进入下一关：角色属性、卡牌、等级与怪物随时间成长全部保留，仅提升关卡难度 */
+        nextStage() {
+            if (this.phase !== 'boss_clear' || this.clearedBosses >= C.progression.stages) return;
+            this.stageIndex++;
+            this.roomInFloor = Math.min(C.dungeon.roomsPerMap, this.stageIndex + 1);
             this.player.hp = Math.min(this.player.maxHp,
                 this.player.hp + Math.round(this.player.maxHp * 0.15));
             this.phase = 'playing';
             this.roomType = this.roomKindFor();
             this.enterRoom(this.roomType, false);
-        }
-
-        nextMap() {
-            if (this.phase !== 'map_clear') return;
-            this.mapIndex++;
-            if (this.mapIndex >= C.dungeon.floors) {
-                this.continueEndless();
-                return;
-            }
-            this.floor = this.mapIndex + 1;
-            this.roomInFloor = 1;
-            this.map = C.dungeon.themes[C.dungeon.mapOrder[this.mapIndex]];
-            this.player.hp = Math.min(this.player.maxHp,
-                this.player.hp + Math.round(this.player.maxHp * 0.25));
-            this.phase = 'playing';
-            this.roomType = this.roomKindFor();
-            this.enterRoom(this.roomType, false);
-            this.setBanner('新地图：' + this.map.name + ' · 难度 ×' + this.mapDifficulty().toFixed(2), 2.4);
+            this.setBanner('第 ' + (this.stageIndex + 1) + '/' + C.progression.stages +
+                ' 关 · 属性保留，怪物强度 ×' + this.mapDifficulty().toFixed(2), 2.6);
+            this.emit();
         }
 
         /* ---------- 任务（替代随机事件） ---------- */
@@ -395,41 +400,45 @@ window.SR = window.SR || {};
             this.emit();
         }
 
-        /* ---------- Boss ---------- */
+        /* ---------- 首领：十选不重复 + 8 种随机攻击方式 ---------- */
 
-        startBoss(mini) {
-            const t = mini ? C.boss.mini
-                : C.boss.templates[Math.floor(this.rng.next() * C.boss.templates.length)];
-            this.stage = mini ? 'mini_boss' : 'boss';
+        pickBossTemplate() {
+            const pool = C.boss.roster.filter((t) => this.usedBossIds.indexOf(t.id) < 0);
+            if (!pool.length) return null;
+            const t = this.rng.pick(pool);
+            this.usedBossIds.push(t.id);
+            return t;
+        }
+
+        startBoss() {
+            const t = this.pickBossTemplate();
+            if (!t) return;
+            this.stage = 'boss';
+            this.bossTime = 0;
+            this.enemies = [];
             this.statsRuntime.bossType = t.name;
+            const stageMult = C.progression.stageDifficulty[Math.min(this.stageIndex, C.progression.stages - 1)];
             const timeHp = 1 + this.runTime / 60 * C.scaling.hpPerMinute;
-            const hpMult = mini
-                ? this.mapDifficulty() * timeHp * (1 + this.endlessCycle * C.endless.bossHpPerCycle)
-                : C.boss.baseHpScale * (1 + this.mapIndex * C.boss.hpPerFloor) * this.map.bossHpMult *
-                  timeHp * (1 + this.endlessCycle * C.endless.bossHpPerCycle);
-            const damageScale = mini
-                ? this.map.bossDamageMult * (1 + this.endlessCycle * C.endless.difficultyPerCycle)
-                : this.map.bossDamageMult * (1 + this.mapIndex * C.boss.damagePerFloor) *
-                  (1 + this.endlessCycle * C.endless.difficultyPerCycle);
+            const hpMult = C.boss.baseHpScale * stageMult * this.map.bossHpMult *
+                timeHp * (1 + this.endlessCycle * C.endless.bossHpPerCycle);
+            const damageScale = this.map.bossDamageMult * stageMult *
+                (1 + this.endlessCycle * C.endless.difficultyPerCycle);
             const maxHp = Math.round(t.hp * hpMult);
             const cx = C.canvas.roomWidth / 2;
             const cy = C.canvas.roomHeight / 2;
-            this.zone = {
-                x: cx, y: cy, r: mini ? 240 : 320, type: 'boss',
-                color: mini ? '#ffb04f' : '#ff5d73',
-                label: mini ? '小 BOSS 领域' : '大 BOSS 结界',
-            };
+            this.zone = { x: cx, y: cy, r: 320, type: 'boss', color: t.color, label: t.name + ' 结界' };
             this.boss = {
-                isBoss: true, isMiniBoss: !!mini, template: t, x: cx, y: cy - 120, radius: t.radius,
-                hp: maxHp, maxHp: maxHp,
-                damageScale: damageScale,
+                isBoss: true, template: t, x: cx, y: cy - 120, radius: t.radius,
+                hp: maxHp, maxHp: maxHp, damageScale: damageScale,
                 shield: Math.round((t.shield || 0) * hpMult),
                 maxShield: Math.round((t.shield || 0) * hpMult),
-                phase: 1, enraged: false, attackTimer: 1.4, homingTimer: t.homingInterval || 999,
-                summonTimer: mini ? 999 : 12, brokenTimer: 0, drDownTimer: 0, facing: Math.PI / 2,
+                phase: 1, enraged: false, attackTimer: 1.4,
+                spiralAngle: 0, chargeTimer: 0, chargeVx: 0, chargeVy: 0,
+                beamTimer: 0, beamAngle: 0, lastPattern: null, pattern: null,
+                brokenTimer: 0, drDownTimer: 0, facing: Math.PI / 2,
                 status: this.makeStatus(), hitFlash: 0,
             };
-            this.setBanner((mini ? '⚠ 小 BOSS · ' : '♛ 大 BOSS · ') + t.name + ' · ' + t.mechanic, 2.6);
+            this.setBanner('♛ 首领 ' + t.name + ' · ' + t.mechanic, 2.6);
             this.emit();
         }
 
@@ -441,58 +450,58 @@ window.SR = window.SR || {};
             b.brokenTimer = Math.max(0, b.brokenTimer - dt);
             b.drDownTimer = Math.max(0, b.drDownTimer - dt);
             if (b.maxShield > 0 && b.brokenTimer <= 0 && b.shield < b.maxShield) {
-                b.shield = Math.min(b.maxShield, b.shield + t.shieldRegen * dt);
+                b.shield = Math.min(b.maxShield, b.shield + (t.shieldRegen || 8) * dt);
             }
-            if (!b.isMiniBoss && !b.enraged && this.roomTime >= C.boss.enrageTime * C.demoScale.bossEnrageTime) {
+            if (!b.enraged && this.bossTime >= C.boss.enrageTime * C.demoScale.bossEnrageTime) {
                 b.enraged = true;
                 this.statsRuntime.enraged = true;
-                this.setBanner('Boss 狂暴！', 1.8);
+                this.setBanner('首领狂暴！', 1.8);
             }
-            if (!b.isMiniBoss && b.phase === 1 &&
-                (this.roomTime >= C.boss.phase2Time || b.hp / b.maxHp <= t.phase2HpRatio)) {
+            if (b.phase === 1 &&
+                (this.bossTime >= C.boss.phase2Time || b.hp / b.maxHp <= (t.phase2HpRatio || 0.5))) {
                 b.phase = 2;
                 this.statsRuntime.bossPhase = 2;
-                this.setBanner('Boss 进入阶段 2', 1.8);
+                this.setBanner('首领进入阶段 2', 1.8);
             }
 
             const angle = Math.atan2(this.player.y - b.y, this.player.x - b.x);
             b.facing = angle;
             const speed = t.speed * (b.enraged ? 1.22 : 1);
             const d = dist(b, this.player);
-            if (d > b.radius + this.player.radius + 26) {
-                const nx = Math.cos(angle);
-                const ny = Math.sin(angle);
-                b.x += nx * speed * dt;
-                b.y += ny * speed * dt;
+            if (b.chargeTimer > 0) {
+                b.chargeTimer -= dt;
+                b.x += b.chargeVx * dt;
+                b.y += b.chargeVy * dt;
+                this.collideObstacles(b, b.radius);
+                this.clampToRoom(b, b.radius);
+            } else if (d > b.radius + this.player.radius + 26) {
+                b.x += Math.cos(angle) * speed * dt;
+                b.y += Math.sin(angle) * speed * dt;
                 this.collideObstacles(b, b.radius);
                 this.clampToRoom(b, b.radius);
             } else {
                 this.applyDamageToPlayer(Math.round((t.damage || 11) * (b.damageScale || 1)), t.name);
             }
 
-            const rate = (b.enraged ? C.boss.enrageAttackSpeedMult : 1) * (b.phase === 2 ? 1.2 : 1);
-            b.attackTimer -= dt * rate;
-            if (b.attackTimer <= 0) {
-                b.attackTimer = t.attackInterval;
-                this.bossAttack(b);
-            }
-            if (t.homingInterval) {
-                b.homingTimer -= dt;
-                if (b.homingTimer <= 0) {
-                    b.homingTimer = t.homingInterval;
-                    for (let i = 0; i < 3; ++i) {
-                        this.spawnEnemyProjectile(b.x, b.y, this.player.x + (i - 1) * 60,
-                            this.player.y, 175, Math.round(9 * (b.damageScale || 1)), '#ff7a59', true);
+            if (b.beamTimer > 0) {
+                b.beamTimer -= dt;
+                if (b.beamTimer <= 1.0) {
+                    const dx = this.player.x - b.x;
+                    const dy = this.player.y - b.y;
+                    const proj = dx * Math.cos(b.beamAngle) + dy * Math.sin(b.beamAngle);
+                    const perp = Math.abs(-dx * Math.sin(b.beamAngle) + dy * Math.cos(b.beamAngle));
+                    if (proj > 0 && proj < 900 && perp < 26 + this.player.radius) {
+                        this.applyDamageToPlayer(Math.round(12 * (b.damageScale || 1)), t.name + '·射线');
                     }
                 }
             }
-            if (!b.isMiniBoss) {
-                b.summonTimer -= dt;
-                if (b.summonTimer <= 0) {
-                    b.summonTimer = this.rng.range(t.reinforceMin || 14, t.reinforceMax || 18);
-                    const count = b.enraged && C.boss.enrageReinforceHalf !== false ? 2 : 3;
-                    for (let i = 0; i < count; ++i) this.spawnEnemyFromEdge('slime');
-                }
+
+            const rate = (b.enraged ? C.boss.enrageAttackSpeedMult : 1) * (b.phase === 2 ? 1.2 : 1);
+            b.attackRate = rate;
+            b.attackTimer -= dt * rate;
+            if (b.attackTimer <= 0) {
+                b.attackTimer = t.attackInterval * (b.phase === 2 ? 0.92 : 1);
+                this.bossAttack(b);
             }
             this.updateBossZone(dt);
         }
@@ -509,56 +518,163 @@ window.SR = window.SR || {};
             this.zoneDamageTimer -= dt;
             if (this.zoneDamageTimer <= 0) {
                 this.zoneDamageTimer = C.boss.zoneDamageInterval;
-                const base = this.boss.isMiniBoss ? C.boss.zoneMiniDamage : C.boss.zoneDamage;
-                this.applyDamageToPlayer(Math.round(base * (this.boss.damageScale || 1)), 'BOSS 领域灼烧');
+                this.applyDamageToPlayer(Math.round(C.boss.zoneDamage * (this.boss.damageScale || 1)),
+                    'BOSS 领域灼烧');
                 this.addFloat(this.player.x, this.player.y - 42, '领域灼烧', '#ff6b81');
             }
         }
 
         bossAttack(b) {
+            const pool = b.template.attacks || ['ring'];
+            const choices = pool.length > 1 ? pool.filter(function (p) { return p !== b.lastPattern; }) : pool;
+            const pattern = this.rng.pick(choices);
+            b.lastPattern = pattern;
+            b.pattern = pattern;
+            this.bossAttackPattern(b, pattern);
+        }
+
+        bossAttackPattern(b, pattern) {
             const t = b.template;
-            const n = b.isMiniBoss ? 8 : (b.phase === 2 ? 14 : 10);
+            const dmg = Math.round(8 * (b.damageScale || 1));
             const base = Math.atan2(this.player.y - b.y, this.player.x - b.x);
-            for (let i = 0; i < n; ++i) {
-                if (i === Math.floor(n / 2)) continue; // 留出可穿行缺口
-                const a = base + (i / n) * Math.PI * 2;
-                this.spawnEnemyProjectile(b.x, b.y, b.x + Math.cos(a) * 100,
-                    b.y + Math.sin(a) * 100, 170, Math.round(8 * (b.damageScale || 1)), t.color, false);
+            if (pattern === 'ring') {
+                const n = b.phase === 2 ? 16 : 12;
+                for (let i = 0; i < n; ++i) {
+                    if (i === Math.floor(n / 2)) continue; // 留出可穿行缺口
+                    const a = base + (i / n) * Math.PI * 2;
+                    this.spawnEnemyProjectile(b.x, b.y, b.x + Math.cos(a) * 100,
+                        b.y + Math.sin(a) * 100, 170, dmg, t.color, false);
+                }
+            } else if (pattern === 'spiral') {
+                for (let i = 0; i < 6; ++i) {
+                    const a = b.spiralAngle + (i / 6) * Math.PI * 2;
+                    this.spawnEnemyProjectile(b.x, b.y, b.x + Math.cos(a) * 100,
+                        b.y + Math.sin(a) * 100, 150, dmg, t.color, false);
+                }
+                b.spiralAngle += 0.55;
+            } else if (pattern === 'homing') {
+                const n = b.phase === 2 ? 5 : 3;
+                for (let i = 0; i < n; ++i) {
+                    this.spawnEnemyProjectile(b.x, b.y, this.player.x + (i - (n - 1) / 2) * 70,
+                        this.player.y, 175, Math.round(9 * (b.damageScale || 1)), '#ff7a59', true);
+                }
+            } else if (pattern === 'charge') {
+                b.chargeTimer = 0.55;
+                b.chargeVx = Math.cos(base) * 480;
+                b.chargeVy = Math.sin(base) * 480;
+                this.fx.push({ type: 'ring', x: b.x, y: b.y, r: b.radius * 2,
+                    color: t.color, life: 0.3, maxLife: 0.3 });
+                this.addFloat(b.x, b.y - b.radius - 16, '蓄力冲撞', t.color);
+            } else if (pattern === 'summon') {
+                const types = this.runTime > 110 ? ['slime', 'archer', 'charger'] : ['slime'];
+                for (let i = 0; i < 3; ++i) {
+                    this.spawnEnemyFromEdge(this.rng.pick(types));
+                }
+                this.addFloat(b.x, b.y - b.radius - 16, '召唤援军', '#ffd54f');
+            } else if (pattern === 'shockwave') {
+                this.hazards.push({ type: 'shockwave', x: b.x, y: b.y, r: b.radius,
+                    maxR: 280, speed: 320, hit: false,
+                    damage: Math.round(12 * (b.damageScale || 1)), source: t.name + '·震波', color: t.color });
+                this.addFloat(b.x, b.y - b.radius - 16, '扩散震波', t.color);
+            } else if (pattern === 'beam') {
+                b.beamTimer = 1.6;
+                b.beamAngle = base;
+                this.addFloat(b.x, b.y - b.radius - 16, '扫射射线', t.color);
+            } else if (pattern === 'shield') {
+                b.shield = Math.min(Math.max(b.maxShield, Math.round(b.maxHp * 0.2)),
+                    b.shield + Math.round(b.maxHp * 0.18));
+                b.maxShield = Math.max(b.maxShield, b.shield);
+                b.brokenTimer = 0;
+                this.fx.push({ type: 'ring', x: b.x, y: b.y, r: b.radius * 2.5,
+                    color: '#5cc8ff', life: 0.4, maxLife: 0.4 });
+                this.addFloat(b.x, b.y - b.radius - 16, '护盾加固', '#5cc8ff');
             }
+        }
+
+        updateHazards(dt) {
+            const p = this.player;
+            for (const h of this.hazards) {
+                if (h.type === 'shockwave') {
+                    h.r += h.speed * dt;
+                    if (h.friendly) {
+                        h.hitSet = h.hitSet || [];
+                        for (const e of this.allTargets()) {
+                            if (h.hitSet.indexOf(e) >= 0) continue;
+                            const d = dist(e, h);
+                            if (d <= h.r && d >= Math.max(0, h.r - 45)) {
+                                h.hitSet.push(e);
+                                this.damageEnemy(e, h.damage, h.source, null, false);
+                            }
+                        }
+                    } else if (!h.hit && dist(p, h) <= h.r && dist(p, h) >= Math.max(0, h.r - 45)) {
+                        h.hit = true;
+                        this.applyDamageToPlayer(h.damage, h.source);
+                    }
+                } else if (h.type === 'sun_field') {
+                    h.timeLeft -= dt;
+                    h.tick -= dt;
+                    if (h.tick <= 0) {
+                        h.tick = 0.45;
+                        for (const e of this.allTargets()) {
+                            if (dist(e, h) <= h.r + e.radius) {
+                                const hit = this.computeHitDamage(false, e);
+                                this.damageEnemy(e, hit.value * (h.damageMult || 0.45),
+                                    '日冕灼场', h.element, hit.crit);
+                            }
+                        }
+                    }
+                }
+            }
+            this.hazards = this.hazards.filter(function (h) {
+                return h.type === 'shockwave' ? h.r < h.maxR : h.timeLeft > 0;
+            });
         }
 
         finishBoss() {
             if (!this.boss) return;
             const name = this.boss.template.name;
-            const mini = this.boss.isMiniBoss;
             this.boss = null;
+            this.zone = null;
             this.enemies = [];
             this.projectiles = this.projectiles.filter(function (p) { return p.friendly; });
-            if (mini) {
-                this.zone = null;
-                this.startPhase('waves2');
-                this.setBanner('小 Boss「' + name + '」已击败 · 开启第二波 5 波怪潮！', 2.4);
-                this.emit();
-                return;
+            this.clearedBosses++;
+            this.bossClearStep = this.clearedBosses;
+            if (this.clearedBosses < C.progression.stages) {
+                this.nextBossAt = C.progression.bossTimes[this.clearedBosses];
+            } else {
+                this.nextBossAt = this.stageClock + C.progression.endlessBossInterval;
             }
-            this.gainXp(140 * this.floor * (1 + this.endlessCycle * C.endless.difficultyPerCycle));
-            this.setBanner('♛ 大 Boss「' + name + '」已击败！', 2.4);
-            if (this.roomInFloor < C.dungeon.roomsPerMap) this.phase = 'room_clear';
-            else if (this.mapIndex < C.dungeon.floors - 1) this.phase = 'map_clear';
-            else this.phase = 'victory_choice';
+            this.gainXp(140 * (1 + this.stageIndex) * (1 + this.endlessCycle * C.endless.difficultyPerCycle));
+            this.setBanner('♛ 首领「' + name + '」已击败！', 2.4);
+            if (this.clearedBosses >= C.progression.stages) {
+                this.phase = 'victory_choice';
+                this.statsRuntime.causeOfDeath = '主动结算通关';
+            } else {
+                this.phase = 'boss_clear';
+            }
             this.emit();
         }
 
+        checkBossSchedule() {
+            if (this.boss || this.phase !== 'playing') return;
+            if (this.stageClock < this.nextBossAt) return;
+            if (this.clearedBosses < C.progression.stages || this.endlessMode) this.startBoss();
+        }
+
         continueEndless() {
+            this.endlessMode = true;
             this.endlessCycle++;
-            this.mapIndex = 0;
-            this.floor = 1;
-            this.roomInFloor = 1;
-            this.map = C.dungeon.themes[C.dungeon.mapOrder[0]];
             this.phase = 'playing';
-            this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.3));
-            this.roomType = this.roomKindFor();
-            this.enterRoom(this.roomType, false);
+            this.nextBossAt = this.stageClock + C.progression.endlessBossInterval;
+            this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.15));
+            this.zone = null;
+            this.enemies = [];
+            this.stage = 'waves';
+            this.wave++;
+            this.startWave();
+            this.setBanner('无尽轮回第 ' + this.endlessCycle + ' 轮 · 难度 ×' +
+                this.endlessDifficulty().toFixed(2), 2.4);
+            this.emit();
         }
 
         endlessDifficulty() {
@@ -697,11 +813,10 @@ window.SR = window.SR || {};
         }
 
         attackInterval() {
-            const cdFactor = clamp(1 - this.stats.cdr, 1 - C.stats.cdrCap, 1);
             const scroll = this.scrolls.find(function (s) { return s.def.cooldownMult; });
             const scrollFactor = scroll ? scroll.def.cooldownMult : 1;
             const contractFactor = this.contract ? C.contract.cooldownMult : 1;
-            return C.player.attackInterval * this.stats.attackIntervalMult * cdFactor * scrollFactor * contractFactor;
+            return C.player.attackInterval * this.stats.attackIntervalMult * scrollFactor * contractFactor;
         }
 
         elementForHit() {
@@ -853,19 +968,30 @@ window.SR = window.SR || {};
             const element = this.elementForHit();
 
             if (weaponId === 'astral_orb') {
-                const count = 1 + (lv >= 5 ? 1 : 0) + (lv >= 10 ? 1 : 0) + (lv >= 15 ? 1 : 0);
-                const spread = 0.22;
+                // 星体法师：不再发射弹幕，改为从敌人头顶召唤星体砸向敌人
+                const count = 1 + (lv >= 5 ? 1 : 0) + (lv >= 10 ? 1 : 0) + (lv >= 15 ? 1 : 0) +
+                    (this.signatureChoice === 'astral_count' ? C.progression.astralCountBonus : 0);
+                const targets = [];
+                const exclude = [];
                 for (let i = 0; i < count; ++i) {
-                    const a = angle + (i - (count - 1) / 2) * spread;
-                    this.spawnPlayerProjectile(p.x, p.y, a, 360, 1, element,
-                        lv >= 8 ? 1 : 0, '星体法球', 8, { homing: true, signature: isSignature });
+                    let t = i === 0 ? target : this.nearestEnemy(target, 360, exclude);
+                    if (!t) t = target;
+                    if (!t) break;
+                    targets.push(t);
+                    if (exclude.indexOf(t) < 0) exclude.push(t);
                 }
+                for (const t of targets) this.spawnMeteor(t, element, isSignature);
             } else if (weaponId === 'arcane_greatsword') {
+                const extraSwings = this.signatureChoice === 'greatsword_count'
+                    ? C.progression.greatswordExtraSwings : 0;
                 this.swingCount++;
                 const surge = this.swingCount % 3 === 0 ? 1.6 : 1;
                 const radius = this.stats.attackRange * (0.62 + Math.min(0.18, lv * 0.007));
-                this.fx.push({ type: 'arc', x: p.x, y: p.y, r: radius, angle: angle,
-                    color: '#b8dcff', life: 0.28, maxLife: 0.28 });
+                for (let s = 0; s <= extraSwings; ++s) {
+                    const a = angle + s * 0.18;
+                    this.fx.push({ type: 'arc', x: p.x, y: p.y, r: radius + s * 8, angle: a,
+                        color: '#b8dcff', life: 0.28 + s * 0.06, maxLife: 0.28 + s * 0.06 });
+                }
                 let hits = 0;
                 for (const e of this.allTargets()) {
                     let inCone = true;
@@ -875,13 +1001,23 @@ window.SR = window.SR || {};
                     }
                     if (inCone && dist(p, e) <= radius + e.radius) {
                         const hit = this.computeHitDamage(isSignature, e);
-                        this.damageEnemy(e, hit.value * surge, '奥术阔剑', element, hit.crit);
+                        let total = surge;
+                        if (extraSwings) total += extraSwings * C.progression.greatswordExtraDamageMult;
+                        this.damageEnemy(e, hit.value * total, '奥术阔剑', element, hit.crit);
                         hits++;
                         if (hits >= 3 + Math.floor(lv / 6)) break;
                     }
                 }
+                if (this.signatureChoice === 'greatsword_shock' && surge > 1) {
+                    this.hazards.push({ type: 'shockwave', x: p.x, y: p.y, r: 20,
+                        maxR: radius * 1.5, speed: 420, hit: false, friendly: true,
+                        damage: Math.round(SR.normalDamageOf(this.stats) * 0.9),
+                        source: '震地重斩', color: '#b8dcff' });
+                    this.addFloat(p.x, p.y - 34, '震地重斩！', '#b8dcff');
+                }
             } else if (weaponId === 'sun_pulse') {
                 const radius = this.stats.attackRange * (0.56 + Math.min(0.16, lv * 0.006));
+                const elementHit = this.computeHitDamage(isSignature, null);
                 this.fx.push({ type: 'ring', x: p.x, y: p.y, r: radius, color: '#ffbe4f',
                     life: 0.35, maxLife: 0.35 });
                 for (const e of this.allTargets()) {
@@ -890,13 +1026,29 @@ window.SR = window.SR || {};
                         this.damageEnemy(e, hit.value * 1.35, '太阳脉冲', element, hit.crit);
                     }
                 }
+                if (this.signatureChoice === 'sun_field') {
+                    this.hazards.push({ type: 'sun_field', x: p.x, y: p.y, r: radius,
+                        timeLeft: 4, tick: 0, element: element, damageMult: 0.45 });
+                }
+                if (this.signatureChoice === 'sun_chain') {
+                    this.pendingBlasts.push({ x: p.x, y: p.y,
+                        r: radius * C.progression.sunChainRadiusMult,
+                        damage: elementHit.value * C.progression.sunChainDamageMult,
+                        element: element, crit: elementHit.crit,
+                        source: '耀斑连爆', color: '#ff7a59',
+                        timeLeft: C.progression.sunChainDelay });
+                }
             } else if (weaponId === 'crescent_boomerang') {
-                const count = lv >= 8 ? 2 : 1;
+                const extra = this.signatureChoice === 'moon_count' ? 1 : 0;
+                const frost = this.signatureChoice === 'moon_frost';
+                const count = (lv >= 8 ? 2 : 1) + extra;
+                const pierce = 4 + Math.floor(lv / 5) + extra +
+                    (frost ? C.progression.moonFrostPierceBonus : 0);
                 for (let i = 0; i < count; ++i) {
                     const a = angle + (i - (count - 1) / 2) * 0.3;
                     this.spawnPlayerProjectile(p.x, p.y, a, 330, 1, element,
-                        4 + Math.floor(lv / 5), '新月回旋镖', 10,
-                        { boomerang: true, signature: isSignature, hitSet: [] });
+                        pierce, '新月回旋镖', 10,
+                        { boomerang: true, signature: isSignature, hitSet: [], moonFrost: frost });
                 }
             } else if (weaponId === 'arcane_bolt') {
                 this.spawnPlayerProjectile(p.x, p.y, angle, 420, 1, element, 0,
@@ -917,6 +1069,53 @@ window.SR = window.SR || {};
             SR.SFX && SR.SFX.hit && SR.SFX.hit();
         }
 
+        /* 星体法师：在敌人头顶生成下坠星体，落点爆炸 */
+        spawnMeteor(target, element, isSignature) {
+            const hit = this.computeHitDamage(isSignature, target);
+            const blast = this.signatureChoice === 'astral_blast';
+            this.meteors.push({
+                x: target.x, y: target.y - 340, tx: target.x, ty: target.y,
+                speed: 620, radius: 14,
+                blastRadius: 56 * (blast ? C.progression.astralBlastMult : 1),
+                damage: hit.value * (blast ? C.progression.astralBlastDamageMult : 1),
+                crit: hit.crit, element: element, color: '#b57cff',
+            });
+        }
+
+        updateMeteors(dt) {
+            for (const m of this.meteors) {
+                m.y += m.speed * dt;
+                if (m.y >= m.ty) {
+                    m.y = m.ty;
+                    m.done = true;
+                    this.blastArea(m.tx, m.ty, m.blastRadius, m.damage, m.element, m.crit,
+                        '星体砸落', m.color);
+                }
+            }
+            this.meteors = this.meteors.filter(function (m) { return !m.done; });
+        }
+
+        blastArea(x, y, radius, damage, element, crit, source, color) {
+            this.fx.push({ type: 'ring', x: x, y: y, r: radius, color: color || '#b57cff',
+                life: 0.34, maxLife: 0.34 });
+            for (const e of this.allTargets()) {
+                if (Math.hypot(e.x - x, e.y - y) <= radius + e.radius) {
+                    this.damageEnemy(e, damage, source, element, crit);
+                }
+            }
+        }
+
+        updatePendingBlasts(dt) {
+            for (const b of this.pendingBlasts) {
+                b.timeLeft -= dt;
+                if (b.timeLeft <= 0) {
+                    b.done = true;
+                    this.blastArea(b.x, b.y, b.r, b.damage, b.element, b.crit, b.source, b.color);
+                }
+            }
+            this.pendingBlasts = this.pendingBlasts.filter(function (b) { return !b.done; });
+        }
+
         spawnPlayerProjectile(x, y, angle, speed, damageMult, element, pierce, source, radius, opts) {
             opts = opts || {};
             const hit = this.computeHitDamage(!!opts.signature, null);
@@ -930,7 +1129,8 @@ window.SR = window.SR || {};
                 ].color,
                 life: opts.boomerang ? 1.1 : 1.5, maxLife: opts.boomerang ? 1.1 : 1.5,
                 homing: !!opts.homing, boomerang: !!opts.boomerang,
-                signature: !!opts.signature, hitSet: opts.hitSet || [], returned: false,
+                signature: !!opts.signature, moonFrost: !!opts.moonFrost,
+                hitSet: opts.hitSet || [], returned: false,
                 originX: x, originY: y,
             });
         }
@@ -1104,6 +1304,11 @@ window.SR = window.SR || {};
                         if (Math.hypot(b.x - e.x, b.y - e.y) <= b.radius + e.radius) {
                             b.hitSet.push(e);
                             this.damageEnemy(e, b.damage, b.source, b.element, b.crit);
+                            if (b.moonFrost) {
+                                e.status.ice = C.elements.duration;
+                                e.status.acidStacks = Math.min(C.elements.acidMaxStacks,
+                                    e.status.acidStacks + 1);
+                            }
                             if (b.pierce > 0) { b.pierce--; }
                             else if (!b.boomerang) { b.life = 0; break; }
                         }
@@ -1380,7 +1585,9 @@ window.SR = window.SR || {};
                 const before = this.stats[relic.stat];
                 this.stats[relic.stat] = relic.mult ? before * relic.mult : before + relic.add;
                 if (relic.stat === 'critRate') this.stats.critRate = Math.min(C.stats.critRateCap, this.stats.critRate);
-                if (relic.stat === 'cdr') this.stats.cdr = Math.min(C.stats.cdrCap, this.stats.cdr);
+                if (relic.stat === 'attackIntervalMult') {
+                    this.stats.attackIntervalMult = Math.max(C.stats.attackIntervalMultMin, this.stats.attackIntervalMult);
+                }
             }
             this.setBanner('遗物获得：' + relic.icon + ' ' + relic.name + '（' + relic.desc + '）', 2.4);
             SR.SFX && SR.SFX.levelup && SR.SFX.levelup();
@@ -1450,8 +1657,8 @@ window.SR = window.SR || {};
 
         openUpgradeChoices(context) {
             this.upgradeContext = context || 'level';
-            this.upgradeChoices = SR.drawStatCards(this.rng, this.stats, this.stats.luck,
-                C.cards.choicesPerLevel);
+            this.upgradeChoices = SR.drawUpgradeOptions(this.rng, this.stats, this.stats.luck,
+                this.signatureChoice, C.cards.choicesPerLevel);
             this.phase = 'upgrade';
             this.emit();
         }
@@ -1459,20 +1666,31 @@ window.SR = window.SR || {};
         chooseUpgrade(index) {
             if (this.phase !== 'upgrade' || !this.upgradeChoices[index]) return;
             const card = this.upgradeChoices[index];
-            this.stats[card.statKey] = card.after;
-            if (card.statKey === 'critRate') this.stats.critRate = Math.min(C.stats.critRateCap, this.stats.critRate);
-            if (card.statKey === 'cdr') this.stats.cdr = Math.min(C.stats.cdrCap, this.stats.cdr);
-            if (card.statKey === 'lifesteal') {
-                this.stats.lifesteal = Math.min(C.stats.lifestealCap, this.stats.lifesteal);
-            }
-            if (card.statKey === 'magnet') {
-                this.magnetRadius = Math.round(C.stats.magnetBaseRadius * (1 + card.inc));
-                this.setBanner('🧲 磁铁激活 ' + C.stats.magnetDuration + ' 秒 · 吸附半径 ' +
-                    this.magnetRadius + 'px', 2.0);
+            if (card.kind === 'signature') {
+                this.signatureChoice = card.id;
+                this.setBanner('✦ 流派确立：' + card.statName + ' · 另一分支本局不再刷新', 2.4);
+            } else {
+                this.stats[card.statKey] = card.after;
+                if (card.statKey === 'critRate') {
+                    this.stats.critRate = Math.min(C.stats.critRateCap, this.stats.critRate);
+                }
+                if (card.statKey === 'attackIntervalMult') {
+                    this.stats.attackIntervalMult = Math.max(C.stats.attackIntervalMultMin,
+                        this.stats.attackIntervalMult);
+                }
+                if (card.statKey === 'lifesteal') {
+                    this.stats.lifesteal = Math.min(C.stats.lifestealCap, this.stats.lifesteal);
+                }
+                if (card.statKey === 'magnet') {
+                    this.magnetRadius = Math.round(C.stats.magnetBaseRadius * (1 + card.inc));
+                    this.setBanner('🧲 磁铁激活 ' + C.stats.magnetDuration + ' 秒 · 吸附半径 ' +
+                        this.magnetRadius + 'px', 2.0);
+                }
             }
             this.cards.push(card);
             this.addFloat(this.player.x, this.player.y - 36,
-                card.statName + ' ' + SR.formatStatDelta(card.statKey, card.delta), card.tier.border);
+                card.kind === 'signature' ? '✦ ' + card.statName
+                    : card.statName + ' ' + SR.formatStatDelta(card.statKey, card.delta), card.tier.border);
             this.upgradeChoices = [];
             this.phase = 'playing';
             this.emit();
@@ -1481,13 +1699,17 @@ window.SR = window.SR || {};
         refreshUpgrades() {
             if (this.phase !== 'upgrade' || this.refreshLeft <= 0) return;
             this.refreshLeft--;
-            this.upgradeChoices = SR.drawStatCards(this.rng, this.stats, this.stats.luck,
-                C.cards.choicesPerLevel);
+            this.upgradeChoices = SR.drawUpgradeOptions(this.rng, this.stats, this.stats.luck,
+                this.signatureChoice, C.cards.choicesPerLevel);
             this.emit();
         }
 
+        /* 每次仅刷 3 张元素卡，已铭刻过的元素不再出现 */
         openElementChoices() {
-            this.elementChoices = Object.keys(SR.ELEMENTS).map(function (id) {
+            const pool = this.rng.shuffle(Object.keys(SR.ELEMENTS).filter((id) => {
+                return this.elements.indexOf(id) < 0;
+            })).slice(0, 3);
+            this.elementChoices = pool.map(function (id) {
                 return Object.assign({ id: id }, SR.ELEMENTS[id]);
             });
             this.phase = 'element';
@@ -1529,17 +1751,24 @@ window.SR = window.SR || {};
             if (this.paused || this.phase !== 'playing') return;
             this.runTime += dt;
             this.roomTime += dt;
+            // 首领出现到被击杀的时间不计入下一个首领的出现倒计时
+            if (this.boss) this.bossTime += dt;
+            else this.stageClock += dt;
             this.updatePlayer(dt);
             this.updateMagnet(dt);
             this.updateScrolls(dt);
             this.updateAutoAttack(dt);
-            if (this.stage === 'waves' || this.stage === 'waves2') this.updateWaves(dt);
+            this.updateWaves(dt);
             this.updateEnemies(dt);
             if (this.boss) this.updateBoss(dt);
+            this.updateMeteors(dt);
+            this.updatePendingBlasts(dt);
+            this.updateHazards(dt);
             this.updateProjectiles(dt);
             this.updatePickups(dt);
             this.updateQuest(dt);
             this.updateProps(dt);
+            this.checkBossSchedule();
         }
 
         updateEffects(dt) {
@@ -1613,6 +1842,10 @@ window.SR = window.SR || {};
                 conflicts: r.conflicts,
                 bossType: r.bossType || '未抵达',
                 bossPhase: r.bossPhase,
+                clearedBosses: this.clearedBosses,
+                stage: this.stageIndex + 1,
+                usedBosses: this.usedBossIds.length,
+                signatureChoice: this.signatureChoice,
                 shieldBroken: r.shieldBroken,
                 enraged: r.enraged,
                 endlessFloors: this.endlessCycle,

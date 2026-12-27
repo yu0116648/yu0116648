@@ -38,15 +38,16 @@
                         <button id="randomSeedBtn" class="btn ghost">随机种子</button>
                         <button id="randomCharBtn" class="btn ghost">随机角色</button>
                     </div>
-                    <p class="hint">同角色 + 攻击类型 + 种子，复现同一房间序列、任务、卡牌与 Boss。</p>
+                    <p class="hint">同角色 + 攻击类型 + 种子，复现同一首领抽取、任务、卡牌与地图。</p>
                 </div>
             </div>
 
             <footer class="menu-footer">
                 <div class="rules-note">
-                    <span class="pill">12 项属性 · 含攻击间隔与磁铁卡</span>
-                    <span class="pill">白 / 蓝 / 紫 / 红卡牌</span>
-                    <span class="pill">5 / 15 级元素 · 7 / 14 级融合</span>
+                    <span class="pill">11 项属性 · 减少攻击间隔与磁铁卡</span>
+                    <span class="pill">白 / 蓝 / 紫 / 红卡牌 · 角色专属流派</span>
+                    <span class="pill">5 / 12 / 20 分钟三首领 · 10 首领池</span>
+                    <span class="pill">5 / 15 级元素三选 · 7 / 14 级融合</span>
                     <span class="pill">无局外成长 · 无读档</span>
                 </div>
                 <button id="startBtn" class="btn primary big">开始冒险 <span>→</span></button>
@@ -144,8 +145,8 @@
                         <div class="panel-card wide">
                             <div class="panel-eyebrow">ELEMENT · 5 / 15 级专属选择，共两次</div>
                             <h2>铭刻一种元素</h2>
-                            <p class="panel-desc">元素不绑定卡牌，仅在此处选择；两次选择不同元素可触发元素反应。</p>
-                            <div id="elementCards" class="choice-cards four"></div>
+                    <p class="panel-desc">元素不绑定卡牌，单次仅刷新 3 张；已铭刻过的元素在第二次选择时不再出现。</p>
+                    <div id="elementCards" class="choice-cards"></div>
                         </div>
                     </div>
 
@@ -172,12 +173,12 @@
                         </div>
                     </div>
 
-                    <!-- 全部地图通关 -->
+                    <!-- 三首领击败后 -->
                     <div id="victoryPanel" class="overlay-panel hidden">
                         <div class="panel-card">
-                            <div class="panel-eyebrow">ALL MAPS CLEARED · VICTORY</div>
+                            <div class="panel-eyebrow">3 / 3 BOSSES DEFEATED · VICTORY</div>
                             <h2>你走出了星辉回廊</h2>
-                            <p class="panel-desc">五张地图全部通关！可以就此结算，也可以带着当前构筑进入无尽轮回（难度逐轮递增，死亡仍然完全归零）。</p>
+                            <p class="panel-desc">三关首领全部击败！可以就此结算，也可以带着当前构筑进入无尽模式（每隔 8 分钟非首领战时间再刷不重复首领，死亡仍然完全归零）。</p>
                             <div class="panel-actions">
                                 <button id="endRunBtn" class="btn ghost">结束并结算</button>
                                 <button id="endlessBtn" class="btn primary">继续无尽挑战 →</button>
@@ -196,7 +197,7 @@
                                 <div><kbd>E</kbd> 领取升级卡　<kbd>C</kbd> 属性面板　<kbd>M</kbd> 静音</div>
                                 <div><kbd>1</kbd>~<kbd>4</kbd> 选卡 / 元素 / 融合　<kbd>R</kbd> 刷新卡牌</div>
                                 <div><kbd>Esc</kbd> / <kbd>P</kbd> 暂停与继续　<kbd>H</kbd> 查看本页</div>
-                                <div><kbd>Enter</kbd> 进入下一房 / 新地图　<kbd>R</kbd> 结算后重开</div>
+                                <div><kbd>Enter</kbd> 进入下一关 / 无尽模式　<kbd>R</kbd> 结算后重开</div>
                             </div>
                             <div class="panel-actions">
                                 <button id="resumeBtn" class="btn primary">继续</button>
