@@ -612,6 +612,10 @@ assert(/touch-action: none/.test(cssSrc) && /overscroll-behavior: none/.test(css
     /start\.handled = true/.test(uiSrc) && /nearEdge/.test(uiSrc) &&
     /\.mobile-ui\.is-fullscreen #hudHandle/.test(cssSrc),
     'HUD gesture uses pointer+touch dual channel with touch-action none, edge zone and live threshold');
+assert(/top: calc\(max\(8px, env\(safe-area-inset-top\)\) \+ 50px\);\s*right: max\(8px, env\(safe-area-inset-right\)\)/.test(cssSrc) &&
+    /⌃ 隐藏面板/.test(uiSrc) && /⌄ 展开面板/.test(uiSrc) &&
+    !/下滑展开面板/.test(uiSrc) && !/上滑隐藏面板/.test(uiSrc),
+    'exit button moved to top-right clear of joystick and HUD toggle labeled as click');
 
 // 9c. 程序化场景音乐与美术打磨契约
 const audioSandbox = { SR: {} };
@@ -891,7 +895,7 @@ assert(C.ROOM_TYPES && Object.keys(C.ROOM_TYPES).length === 3 &&
     /SR\.Platform && SR\.Platform\.clearSnapshot/.test(engineSrc),
     'engine records codex from config ids and uses platform for snapshots');
 const htmlSrc2 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-assert(/src\/meta\.js\?v=52/.test(htmlSrc2) && /src\/platform\.js\?v=52/.test(htmlSrc2) &&
+assert(/src\/meta\.js\?v=53/.test(htmlSrc2) && /src\/platform\.js\?v=53/.test(htmlSrc2) &&
     /id="metaBtn"/.test(htmlSrc2) && /id="dailySeedBtn"/.test(htmlSrc2) &&
     /id="copyResultBtn"/.test(htmlSrc2) && /id="shareCardBtn"/.test(htmlSrc2) &&
     /id="shareModal"/.test(htmlSrc2),

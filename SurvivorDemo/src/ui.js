@@ -884,11 +884,11 @@ window.SR = window.SR || {};
             this.syncViewport();
         }
 
-        /* 横屏顶部 HUD：上滑收起让出视野，下滑或点拉手再展开 */
+        /* 横屏顶部 HUD：点贴边开关隐藏 / 展开，同时兼容上滑收起、下滑展开手势 */
         setHudCollapsed(collapsed) {
             document.body.classList.toggle('hud-collapsed', !!collapsed);
             const handle = $('hudHandle');
-            if (handle) handle.textContent = collapsed ? '⌄ 下滑展开面板' : '⌃ 上滑隐藏';
+            if (handle) handle.textContent = collapsed ? '⌄ 展开面板' : '⌃ 隐藏面板';
             this.syncViewport();
         }
 
