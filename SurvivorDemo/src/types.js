@@ -60,6 +60,7 @@ window.SR = window.SR || {};
     SR.drawStatCards = function (rng, stats, luck, count) {
         let pool = C.cards.statKeys.filter(function (k) {
             if (k === 'lifesteal' && stats.lifesteal >= C.stats.lifestealCap) return false;
+            if (k === 'magnet' && stats.magnet >= C.stats.magnetMaxDuration - 1) return false;
             if (k === 'attackIntervalMult' && stats.attackIntervalMult <= C.stats.attackIntervalMultMin + 0.01) return false;
             if (k === 'attackRange' && rng.next() < C.cards.attackRangeSkipChance) return false;
             return true;
@@ -78,7 +79,12 @@ window.SR = window.SR || {};
             const inc = SR.rollCardIncrease(rng, luck);
             const before = stats[key];
             let after = before;
-            if (key === 'attackIntervalMult') {
+            let desc = meta.desc;
+            if (key === 'magnet') {
+                after = Math.min(C.stats.magnetMaxDuration, before + C.stats.magnetDuration);
+                desc = '激活 ' + C.stats.magnetDuration + ' 秒经验球吸附 · 吸附半径 ' +
+                    Math.round(C.stats.magnetBaseRadius * (1 + inc)) + 'px';
+            } else if (key === 'attackIntervalMult') {
                 after = Math.max(C.stats.attackIntervalMultMin,
                     Math.round(before * (1 - inc * C.stats.attackIntervalCardFactor) * 1000) / 1000);
             } else {
@@ -92,7 +98,7 @@ window.SR = window.SR || {};
                 id: 'card_' + key,
                 statKey: key,
                 statName: meta.name,
-                desc: meta.desc,
+                desc: desc,
                 inc: inc,
                 tier: SR.cardTierFor(inc),
                 before: before,
@@ -108,6 +114,7 @@ window.SR = window.SR || {};
         if (!meta) return String(value);
         if (meta.format === 'percent') return Math.round(value * 1000) / 10 + '%';
         if (meta.format === 'mult') return '×' + value.toFixed(2);
+        if (meta.format === 'duration') return (Math.round(value * 10) / 10) + 's';
         return String(Math.round(value));
     };
 
@@ -115,6 +122,7 @@ window.SR = window.SR || {};
         const meta = C.statMeta[key];
         if (!meta) return '+' + delta;
         if (key === 'attackIntervalMult') return '-' + (Math.round(-delta * 1000) / 10) + '%';
+        if (meta.format === 'duration') return '+' + (Math.round(delta * 10) / 10) + 's';
         if (meta.format === 'percent') return '+' + (Math.round(delta * 1000) / 10) + '%';
         if (meta.format === 'mult') return '+×' + delta.toFixed(2);
         return '+' + Math.round(delta);

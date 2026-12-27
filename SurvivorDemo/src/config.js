@@ -22,7 +22,7 @@ window.SR = window.SR || {};
             baseHp: 100,
             hpPerLevel: 0.06,           // 每升 1 级 +6% 基础最大生命
             radius: 14,
-            pickupRadius: 95,
+            pickupRadius: 40,           // 默认仅贴近拾取；全屏吸附由磁铁属性卡提供
             invuln: 0.65,
             contactDamageMult: 0.55,
             dashCooldown: 6.0,          // 减少闪避频率
@@ -31,7 +31,7 @@ window.SR = window.SR || {};
             attackInterval: 0.72,       // 自动攻击基础间隔（受冷却缩减影响）
         },
 
-        // 8 项基础属性 + 吸血 / 回血两项生存属性
+        // 8 项基础属性 + 吸血 / 回血 / 磁铁三项机制属性
         // 常规伤害 = (技能伤害 * 0.75 + 基础伤害 * 50%) * damageScale
         // 暴击伤害 = 常规伤害 * 暴击伤害倍率（默认 1.5）
         stats: {
@@ -48,6 +48,10 @@ window.SR = window.SR || {};
             attackIntervalCardFactor: 0.5, // 卡面增幅的 50% 用于缩减攻击间隔
             lifesteal: 0,               // 造成伤害时按比例吸血
             regen: 0,                   // 每秒按最大生命比例回血，上限 75% 最大生命
+            magnet: 0,                  // 磁铁剩余生效秒数（属性卡激活，默认 0）
+            magnetDuration: 15,         // 磁铁卡单次有效时间 15 秒
+            magnetMaxDuration: 60,      // 连续选取时的累计上限
+            magnetBaseRadius: 460,      // 磁铁生效时的基础吸附半径（再乘卡面增幅）
             normalSkillFactor: 0.75,
             normalBaseFactor: 0.5,
             damageScale: 0.35,          // 伤害系数：初始常规伤害 ≈ 31，暴击 ≈ 46
@@ -72,13 +76,14 @@ window.SR = window.SR || {};
                 desc: '降低攻击间隔系数（下限 35%），提升出手频率' },
             lifesteal: { name: '吸血', format: 'percent', cardBase: 0.06, desc: '击伤怪物回血，单次 ≤5%、全局累计 ≤20% 最大生命' },
             regen: { name: '回血', format: 'percent', cardBase: 0.02, desc: '每秒按最大生命比例回复，最多回至 75% 生命' },
+            magnet: { name: '磁铁', format: 'duration', cardBase: 15, desc: '激活 15 秒经验球吸附，卡面增幅扩大吸附范围' },
         },
 
         // 卡牌：只看属性值增幅 10%~50%，对应白 / 蓝 / 紫 / 红四档
         cards: {
             choicesPerLevel: 3,
             statKeys: ['baseDamage', 'skillDamage', 'critRate', 'critDamage', 'moveSpeed', 'luck',
-                'attackRange', 'cdr', 'attackIntervalMult', 'lifesteal', 'regen'],
+                'attackRange', 'cdr', 'attackIntervalMult', 'lifesteal', 'regen', 'magnet'],
             attackRangeSkipChance: 0.72, // 大幅降低「攻击范围」卡出现概率
             minIncrease: 0.10,
             maxIncrease: 0.50,
@@ -216,17 +221,15 @@ window.SR = window.SR || {};
                 attackType: 'ranged', weaponId: 'astral_orb',
                 hpMult: 1, armor: 0, damageReduction: 0, sunDamage: 0, moonDamage: 0,
                 talentStats: { luck: 25 },
-                magnetChance: 0.28,       // 药水磁铁概率：击杀直接吸附经验球
                 color: '#9c88ff', hair: '#7b68ee', outfit: '#5b4bc4',
-                desc: '追踪星体法球自动清杂，天赋 +幸运 / 药水磁铁，新手友好。',
-                talent: '+幸运值 / 药水磁铁概率 · 专属星体法球（追踪、分裂/连发）',
+                desc: '追踪星体法球自动清杂，天赋 +幸运，新手友好。',
+                talent: '+幸运值 · 专属星体法球（追踪、分裂/连发）',
             },
             {
                 id: 'ludwig', name: '路德维希', title: '大宝剑', icon: '⚔',
                 attackType: 'melee', weaponId: 'arcane_greatsword',
                 hpMult: 1.2, armor: 10, damageReduction: 0, sunDamage: 0, moonDamage: 0,
                 talentStats: { moveSpeed: -32 },
-                magnetChance: 0,
                 color: '#6fb8ff', hair: '#dce7ff', outfit: '#3d6cb5',
                 desc: '旋转奥术阔剑近战爆发，天赋 +护甲 -移速。',
                 talent: '+护甲 -移速 · 专属奥术阔剑（旋转大剑、抖剑增伤）',
@@ -236,7 +239,6 @@ window.SR = window.SR || {};
                 attackType: 'ranged', weaponId: 'sun_pulse',
                 hpMult: 0.8, armor: 0, damageReduction: 0, sunDamage: 0.25, moonDamage: 0,
                 talentStats: {},
-                magnetChance: 0,
                 color: '#ffb84f', hair: '#ff9f43', outfit: '#e86a33',
                 desc: '太阳脉冲短距高爆，手短易暴毙，适合贴身拉扯。',
                 talent: '+太阳伤害 · 专属太阳脉冲（短距爆发）',
@@ -246,7 +248,6 @@ window.SR = window.SR || {};
                 attackType: 'ranged', weaponId: 'crescent_boomerang',
                 hpMult: 0.95, armor: 0, damageReduction: 0.12, sunDamage: 0, moonDamage: 0.18,
                 talentStats: {},
-                magnetChance: 0,
                 color: '#89d6ff', hair: '#b8dcff', outfit: '#5a82c4',
                 desc: '新月回旋镖穿透并返回，兼顾控场与清杂，天赋 +月伤 / 减伤。',
                 talent: '+月伤 / 减伤 · 专属新月回旋镖（穿透 + 返回）',

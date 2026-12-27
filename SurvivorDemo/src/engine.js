@@ -25,6 +25,7 @@ window.SR = window.SR || {};
             for (const key of Object.keys(talent)) this.stats[key] += talent[key];
             this.stats.critRate = clamp(this.stats.critRate, 0, C.stats.critRateCap);
             this.stats.cdr = clamp(this.stats.cdr, 0, C.stats.cdrCap);
+            this.magnetRadius = 0;          // 磁铁卡激活时的吸附半径
 
             this.attackMode = options.attackMode || this.character.attackType;
             this.spellLevel = 1;
@@ -1281,8 +1282,7 @@ window.SR = window.SR || {};
             this.fx.push({ type: 'ring', x: enemy.x, y: enemy.y, r: enemy.radius * 2.4,
                 color: enemy.color, life: 0.25, maxLife: 0.25 });
             const orbXp = Math.round(enemy.xp);
-            const magnet = this.character.magnetChance || 0;
-            if (this.rng.next() < magnet) {
+            if (this.stats.magnet > 0) {
                 this.gainXp(orbXp);
                 this.addFloat(enemy.x, enemy.y - 16, '磁铁吸附 +' + orbXp + ' XP', '#7bdff2');
             } else {
@@ -1301,14 +1301,22 @@ window.SR = window.SR || {};
 
         /* ---------- 拾取、遗物、卷轴与小游戏 ---------- */
 
+        updateMagnet(dt) {
+            if (this.stats.magnet > 0) {
+                this.stats.magnet = Math.max(0, this.stats.magnet - dt);
+                if (this.stats.magnet <= 0) this.magnetRadius = 0;
+            }
+        }
+
         updatePickups(dt) {
             const p = this.player;
-            const magnet = C.player.pickupRadius + (this.character.magnetChance ? 30 : 0);
+            const magnetActive = this.stats.magnet > 0;
+            const magnet = magnetActive ? (this.magnetRadius || C.stats.magnetBaseRadius) : C.player.pickupRadius;
             for (const orb of this.pickups) {
                 const d = dist(orb, p);
                 if (d < magnet) {
                     const a = Math.atan2(p.y - orb.y, p.x - orb.x);
-                    const pull = 260 + (magnet - d) * 3;
+                    const pull = magnetActive ? 720 + (magnet - d) * 2.5 : 160 + (magnet - d) * 1.8;
                     orb.x += Math.cos(a) * pull * dt;
                     orb.y += Math.sin(a) * pull * dt;
                 }
@@ -1457,6 +1465,11 @@ window.SR = window.SR || {};
             if (card.statKey === 'lifesteal') {
                 this.stats.lifesteal = Math.min(C.stats.lifestealCap, this.stats.lifesteal);
             }
+            if (card.statKey === 'magnet') {
+                this.magnetRadius = Math.round(C.stats.magnetBaseRadius * (1 + card.inc));
+                this.setBanner('🧲 磁铁激活 ' + C.stats.magnetDuration + ' 秒 · 吸附半径 ' +
+                    this.magnetRadius + 'px', 2.0);
+            }
             this.cards.push(card);
             this.addFloat(this.player.x, this.player.y - 36,
                 card.statName + ' ' + SR.formatStatDelta(card.statKey, card.delta), card.tier.border);
@@ -1517,6 +1530,7 @@ window.SR = window.SR || {};
             this.runTime += dt;
             this.roomTime += dt;
             this.updatePlayer(dt);
+            this.updateMagnet(dt);
             this.updateScrolls(dt);
             this.updateAutoAttack(dt);
             if (this.stage === 'waves' || this.stage === 'waves2') this.updateWaves(dt);

@@ -458,6 +458,29 @@ window.SR = window.SR || {};
                 ctx.setLineDash([]);
                 ctx.restore();
             }
+            if (game.stats.magnet > 0) {
+                const mr = game.magnetRadius || C.stats.magnetBaseRadius;
+                ctx.save();
+                ctx.globalAlpha = 0.22;
+                ctx.strokeStyle = '#5cc8ff';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([14, 12]);
+                ctx.lineDashOffset = -this.time * 45;
+                ctx.beginPath(); ctx.arc(p.x, p.y, Math.min(mr, 520), 0, Math.PI * 2); ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.globalAlpha = 1;
+                ctx.strokeStyle = 'rgba(92, 200, 255, 0.85)';
+                ctx.lineWidth = 3;
+                ctx.setLineDash([10, 7]);
+                ctx.lineDashOffset = -this.time * 70;
+                ctx.beginPath(); ctx.arc(p.x, p.y, 44 + Math.sin(this.time * 6) * 4, 0, Math.PI * 2); ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillStyle = '#2a9df4';
+                ctx.fillText('🧲 磁铁 ' + Math.ceil(game.stats.magnet) + 's', p.x, p.y - 50);
+                ctx.restore();
+            }
             ctx.save();
             if (p.invuln > 0 && Math.floor(this.time * 20) % 2 === 0) ctx.globalAlpha = 0.6;
             ctx.restore();

@@ -32,7 +32,8 @@ assert(baseStats.critDamage === 1.5, 'initial crit damage multiplier');
 assert(expectedNormal < C.enemies.slime.hp && expectedNormal > C.enemies.slime.hp * 0.4,
     'initial damage needs multiple hits to kill a basic slime');
 assert(C.stats.attackRange <= 160 && C.stats.attackRange >= 120, 'compact attack range');
-assert(Object.keys(C.statMeta).length === 11, '8 base attributes plus lifesteal, regen and attack interval');
+assert(Object.keys(C.statMeta).length === 12,
+    '8 base attributes plus lifesteal, regen, attack interval and magnet');
 const dmg = new SR.Game({ seed: 'dmg', characterId: 'reginald', themeId: 'hall' });
 dmg.stats.critRate = 0;
 assert(Math.abs(dmg.computeHitDamage(false, null).value - expectedNormal) < 1e-6, 'normal hit from stats');
@@ -119,11 +120,38 @@ assert(hpGame.player.level === 2 && hpGame.player.maxHp > hpBefore && hpGame.pla
     'max hp grows with level');
 assert(C.enemies.archer.speed < C.enemies.slime.speed, 'ranged monsters are slower than melee');
 
+// 3c. 磁铁属性卡：默认不自动吸附，选卡后 15 秒吸附并按期失效
+const magGame = new SR.Game({ seed: 'magnet', characterId: 'reginald', themeId: 'hall' });
+assert(C.stats.magnetDuration === 15 && magGame.stats.magnet === 0 &&
+    C.player.pickupRadius <= 45, 'no default magnet and 15s card duration configured');
+const xpBeforeMagnet = magGame.player.xp;
+magGame.pickups.push({ x: magGame.player.x + 300, y: magGame.player.y, xp: 12, radius: 7 });
+for (let i = 0; i < 4; ++i) magGame.updatePickups(0.05);
+assert(magGame.pickups.length === 1 && magGame.player.xp === xpBeforeMagnet,
+    'distant xp orb stays on ground without magnet');
+const magCards = SR.drawStatCards(SR.createRng(555), Object.assign({}, baseStats, { magnet: 0 }), 10, 12);
+assert(magCards.some(function (c) { return c.statKey === 'magnet' && c.after === 15; }),
+    'magnet is included in the attribute card pool');
+assert(SR.formatStat('magnet', 15) === '15s' && SR.formatStatDelta('magnet', 15) === '+15s',
+    'magnet card formats duration');
+magGame.phase = 'upgrade';
+magGame.upgradeChoices = [{ statKey: 'magnet', statName: '磁铁', after: 15, delta: 15,
+    inc: 0.25, tier: C.cards.tiers[0] }];
+magGame.chooseUpgrade(0);
+assert(Math.abs(magGame.stats.magnet - 15) < 1e-6 &&
+    magGame.magnetRadius > C.stats.magnetBaseRadius, 'magnet card activates 15s with scaled radius');
+for (let i = 0; i < 20; ++i) magGame.updatePickups(0.05);
+assert(magGame.player.xp > xpBeforeMagnet && magGame.pickups.length === 0,
+    'magnet vacuums distant xp orb');
+magGame.updateMagnet(15.1);
+assert(magGame.stats.magnet === 0 && magGame.magnetRadius === 0, 'magnet expires after 15 seconds');
+
 // 4. 四名角色、天赋与远程 / 近战两种攻击类型
 assert(C.characters.length === 4, '4 characters');
 assert(C.characters.map(function (c) { return c.id; }).join(',') ===
     'reginald,ludwig,sun_mage,moon_mage', 'character lineup');
-assert(C.characters[0].talentStats.luck > 0 && C.characters[0].magnetChance > 0, 'Reginald luck/magnet talent');
+assert(C.characters[0].talentStats.luck > 0 && !('magnetChance' in C.characters[0]),
+    'Reginald luck talent with no default magnet');
 assert(C.characters[1].armor > 0 && C.characters[1].talentStats.moveSpeed < 0, 'Ludwig armor/speed talent');
 assert(C.characters[2].sunDamage > 0 && C.characters[2].weaponId === 'sun_pulse', 'Sun Mage talent/weapon');
 assert(C.characters[3].moonDamage > 0 && C.characters[3].damageReduction > 0 &&
@@ -400,4 +428,4 @@ assert(JSON.stringify(traceRun('seed-alpha')) !== JSON.stringify(traceRun('seed-
 assert(!!SR.Sprites.drawPlayer && !!SR.Sprites.drawEnemy && !!SR.Sprites.drawBoss &&
     !!SR.Sprites.drawProp && !!SR.Sprites.drawElementGlyph, 'anime sprite models and element glyphs present');
 
-console.log('SMOKE OK: damage / lifesteal / regen / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / waves / mini-boss / big-boss / maps / reset / sprites');
+console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / waves / mini-boss / big-boss / maps / reset / sprites');

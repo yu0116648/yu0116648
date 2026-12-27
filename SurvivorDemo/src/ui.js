@@ -596,6 +596,9 @@ window.SR = window.SR || {};
                 if (f) tags.push('<span class="tag-chip fusion">' + f.icon + ' ' + f.name + '</span>');
             }
             if (g.contract) tags.push('<span class="tag-chip fusion">✦ 单法术契约</span>');
+            if (g.stats.magnet > 0) {
+                tags.push('<span class="tag-chip el">🧲 磁铁 ' + Math.ceil(g.stats.magnet) + 's</span>');
+            }
             $('hudBuildTags').innerHTML = tags.join('');
             $('modeBtn').textContent = '切换 ' + (g.attackMode === 'melee' ? '远程 F' : '近战 F');
             const autoBtn = $('autoBtn');
@@ -651,6 +654,7 @@ window.SR = window.SR || {};
                 : g.phase === 'fusion' ? '选择元素融合'
                 : (g.pendingChoices.length ? '待领 ' + g.pendingChoices.length + ' 项选择 · ' : '') +
                   '敌人 ' + g.enemies.length + '/' + C.spawn.maxOnScreen +
+                  (g.stats.magnet > 0 ? ' · 🧲 磁铁 ' + Math.ceil(g.stats.magnet) + 's' : '') +
                   (g.surge ? ' · 怪潮 ' + Math.ceil(g.surge.left) + 's' : '');
 
             this.syncStatPanel(g);
@@ -723,7 +727,9 @@ window.SR = window.SR || {};
             $('bonusList').innerHTML =
                 '<div>遗物：' + relicText + '</div>' +
                 '<div>卷轴：' + scrollText + '</div>' +
-                '<div>任务：' + questText + '</div>';
+                '<div>任务：' + questText + '</div>' +
+                '<div>经验拾取：默认贴近 ' + C.player.pickupRadius + 'px 拾取 · 磁铁卡激活 ' +
+                C.stats.magnetDuration + ' 秒全屏吸附</div>';
         }
     }
 
