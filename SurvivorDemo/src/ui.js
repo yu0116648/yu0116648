@@ -28,6 +28,7 @@ window.SR = window.SR || {};
             this.lastPhase = '';
             this.mobileUI = this.detectMobileUI();
             this.pseudoFullscreen = false;
+            this.landscapeMode = false;
             if (this.mobileUI) document.body.classList.add('mobile-ui');
             this.panelOpen = !this.mobileUI;
             this.buildMenu();
@@ -49,61 +50,105 @@ window.SR = window.SR || {};
         }
 
         syncViewport() {
-            const full = !!document.fullscreenElement || this.pseudoFullscreen;
+            // 物理方向已转为横屏时，自动退出软件旋转，直接使用原生横屏铺满
+            if (this.landscapeMode && window.innerWidth > window.innerHeight) {
+                this.landscapeMode = false;
+                document.body.classList.remove('landscape-mode');
+                this.pseudoFullscreen = true;
+                document.body.classList.add('pseudo-fullscreen');
+            }
+            const full = !!document.fullscreenElement || this.pseudoFullscreen || this.landscapeMode;
             document.body.classList.toggle('is-fullscreen', full);
             const wrap = $('arena-wrap');
             if (!wrap) return;
-            const rect = wrap.getBoundingClientRect();
-            const w = Math.max(240, Math.round(rect.width || C.canvas.viewWidth));
+            const w = Math.max(240, Math.round(wrap.offsetWidth || C.canvas.viewWidth));
             const h = this.mobileUI
-                ? Math.max(180, Math.round(rect.height || window.innerHeight))
+                ? Math.max(180, Math.round(wrap.offsetHeight || window.innerHeight))
                 : Math.round(w * C.canvas.viewHeight / C.canvas.viewWidth);
             SR.setViewport(w, h);
             const fsBtn = $('fullscreenBtn');
-            if (fsBtn) fsBtn.textContent = full ? '⤢ 退出全屏' : '⛶ 全屏';
+            if (fsBtn) fsBtn.textContent = full ? '⤢ 退出横屏' : '↻ 横屏';
         }
 
+        /* 一键切换横屏：原生全屏 + 锁定横屏优先，不支持时软件旋转为横屏视图 */
         toggleFullscreen() {
-            const el = document.documentElement;
-            if (document.fullscreenElement || this.pseudoFullscreen) {
-                this.pseudoFullscreen = false;
-                document.body.classList.remove('pseudo-fullscreen');
-                const exit = document.exitFullscreen || document.webkitExitFullscreen;
-                if (exit && document.fullscreenElement) {
-                    try {
-                        const p = exit.call(document);
-                        if (p && p.catch) p.catch(function () {});
-                    } catch (_) {}
-                }
-                this.syncViewport();
+            const active = document.fullscreenElement || this.pseudoFullscreen || this.landscapeMode;
+            if (active) {
+                this.exitFullscreen();
                 return;
             }
+            const el = document.documentElement;
             const req = el.requestFullscreen || el.webkitRequestFullscreen;
             if (req) {
                 try {
                     const p = req.call(el);
                     if (p && p.then) {
-                        p.then(() => this.syncViewport()).catch(() => this.enablePseudoFullscreen());
+                        p.then(() => {
+                            this.lockLandscape();
+                            this.syncViewport();
+                        }).catch(() => this.fallbackLandscape());
                     } else {
+                        this.lockLandscape();
                         this.syncViewport();
                     }
-                } catch (_) { this.enablePseudoFullscreen(); }
+                } catch (_) { this.fallbackLandscape(); }
             } else {
-                this.enablePseudoFullscreen();
-            }
-            const lock = screen.orientation && screen.orientation.lock;
-            if (lock) {
-                try {
-                    const p = lock.call(screen.orientation, 'landscape');
-                    if (p && p.catch) p.catch(function () {});
-                } catch (_) { /* 不支持锁定方向时由用户旋转 */ }
+                this.fallbackLandscape();
             }
         }
 
-        /* 内嵌 WebView 拒绝原生全屏时，退化为页面内全屏，仍可铺满可视区域 */
+        lockLandscape() {
+            const lock = screen.orientation && screen.orientation.lock;
+            if (!lock) {
+                if (window.innerWidth <= window.innerHeight && this.game) {
+                    this.game.setBanner('请将手机旋转至横屏以获得完整视野', 2.2);
+                }
+                return;
+            }
+            try {
+                const p = lock.call(screen.orientation, 'landscape');
+                if (p && p.catch) p.catch(() => {
+                    if (window.innerWidth <= window.innerHeight && this.game) {
+                        this.game.setBanner('请将手机旋转至横屏以获得完整视野', 2.2);
+                    }
+                });
+            } catch (_) { /* 锁定失败时提示旋转设备 */ }
+        }
+
+        /* 原生全屏不可用：已是横屏就铺满，仍是竖屏则把整个游戏画面旋转 90° 模拟横屏 */
+        fallbackLandscape() {
+            if (window.innerWidth > window.innerHeight) this.enablePseudoFullscreen();
+            else this.enableLandscapeMode();
+        }
+
         enablePseudoFullscreen() {
             this.pseudoFullscreen = true;
+            this.landscapeMode = false;
             document.body.classList.add('pseudo-fullscreen');
+            document.body.classList.remove('landscape-mode');
+            this.syncViewport();
+        }
+
+        enableLandscapeMode() {
+            this.landscapeMode = true;
+            this.pseudoFullscreen = false;
+            document.body.classList.add('landscape-mode');
+            document.body.classList.remove('pseudo-fullscreen');
+            this.syncViewport();
+            if (this.game) this.game.setBanner('已切换横屏视图 · 旋转手机可启用原生横屏', 2.2);
+        }
+
+        exitFullscreen() {
+            this.landscapeMode = false;
+            this.pseudoFullscreen = false;
+            document.body.classList.remove('landscape-mode', 'pseudo-fullscreen');
+            const exit = document.exitFullscreen || document.webkitExitFullscreen;
+            if (exit && document.fullscreenElement) {
+                try {
+                    const p = exit.call(document);
+                    if (p && p.catch) p.catch(function () {});
+                } catch (_) {}
+            }
             this.syncViewport();
         }
 
@@ -466,8 +511,10 @@ window.SR = window.SR || {};
                 const g = this.game;
                 if (g && g.input) {
                     const mag = Math.min(1, len / maxR);
-                    g.input.stickX = len > 6 ? dx / len * mag : 0;
-                    g.input.stickY = len > 6 ? dy / len * mag : 0;
+                    const rotated = document.body.classList.contains('landscape-mode');
+                    // 软件横屏下把手指的屏幕方向换算为世界方向，保证推哪边角色往哪边走
+                    g.input.stickX = len > 6 ? (rotated ? dy / len : dx / len) * mag : 0;
+                    g.input.stickY = len > 6 ? (rotated ? -dx / len : dy / len) * mag : 0;
                 }
             };
             const end = (e) => {
@@ -537,10 +584,17 @@ window.SR = window.SR || {};
             const rect = canvas.getBoundingClientRect();
             if (!rect.width || !rect.height) return { x: this.game.player.x, y: this.game.player.y };
             const vp = SR.viewport();
-            const sx = (e.clientX - rect.left) / rect.width * vp.w;
-            const sy = (e.clientY - rect.top) / rect.height * vp.h;
+            let fx, fy;
+            if (document.body.classList.contains('landscape-mode')) {
+                // 画面顺时针旋转 90°：屏幕 x 对应世界 y 反向，屏幕 y 对应世界 x
+                fx = (e.clientY - rect.top) / rect.height;
+                fy = (rect.right - e.clientX) / rect.width;
+            } else {
+                fx = (e.clientX - rect.left) / rect.width;
+                fy = (e.clientY - rect.top) / rect.height;
+            }
             const cam = SR.cameraFor(this.game, vp);
-            return { x: sx + cam.x, y: sy + cam.y };
+            return { x: fx * vp.w + cam.x, y: fy * vp.h + cam.y };
         }
 
         syncPanels() {

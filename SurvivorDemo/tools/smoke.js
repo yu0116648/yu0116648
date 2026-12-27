@@ -563,5 +563,10 @@ assert(/\.touch-only, \.touch-controls \{ display: none; \}/.test(cssSrc) &&
 assert(/requestFullscreen/.test(uiSrc) && /pointer: coarse/.test(uiSrc) &&
     /syncViewport/.test(uiSrc) && /stickX/.test(uiSrc),
     'fullscreen toggle, touch detection and viewport sync implemented in UI');
+assert(/lockLandscape/.test(uiSrc) && /screen\.orientation/.test(uiSrc) &&
+    /landscape-mode/.test(uiSrc) && /↻ 横屏/.test(htmlSrc),
+    'fullscreen button switches to landscape (native lock + software rotation fallback)');
+assert(/\.mobile-ui\.landscape-mode #game/.test(cssSrc) && /rotate\(90deg\)/.test(cssSrc),
+    'software landscape rotation CSS present');
 
 console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites');
