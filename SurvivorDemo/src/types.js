@@ -55,6 +55,7 @@ window.SR = window.SR || {};
 
     /* 按增幅 10%~50% 划分白 / 蓝 / 紫 / 红 */
     SR.cardTierFor = function (increase) {
+        if (!(increase >= C.cards.minIncrease)) return C.cards.tiers[0];
         for (const tier of C.cards.tiers) {
             if (increase >= tier.min && increase < tier.max) return tier;
         }
@@ -66,14 +67,14 @@ window.SR = window.SR || {};
         const bias = Math.min(C.cards.luckBiasCap, Math.max(0, luck) * C.cards.luckBiasPerPoint);
         const raw = rng.next();
         const shaped = Math.pow(raw, 1 - bias);
-        const cap = maxInc === undefined ? C.cards.maxIncrease : maxInc;
+        const cap = maxInc === undefined || maxInc === null ? C.cards.maxIncrease : maxInc;
         const inc = C.cards.minIncrease + shaped * (cap - C.cards.minIncrease);
         return Math.round(Math.min(cap, Math.max(C.cards.minIncrease, inc)) * 100) / 100;
     };
 
     /* 抽取属性卡：攻击范围爆率明显降低，攻击间隔卡按减幅生效；极简主义赌约传 maxInc=0.29 只出白/蓝 */
     SR.drawStatCards = function (rng, stats, luck, count, opts) {
-        const maxInc = opts && opts.maxInc;
+        const maxInc = opts ? opts.maxInc : undefined;
         let pool = C.cards.statKeys.filter(function (k) {
             if (k === 'lifesteal' && stats.lifesteal >= C.stats.lifestealCap) return false;
             if (k === 'magnet' && stats.magnet >= C.stats.magnetMaxDuration - 1) return false;

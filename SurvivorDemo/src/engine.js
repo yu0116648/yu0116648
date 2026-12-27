@@ -487,14 +487,48 @@ window.SR = window.SR || {};
             const cx = this.zone.x;
             const cy = this.zone.y;
             if (def.type === 'brazier') {
-                const spots = [[cx - 130, cy - 90], [cx + 130, cy - 90], [cx, cy + 125]];
-                for (let i = 0; i < def.target; ++i) {
-                    const s = spots[i];
-                    this.props.braziers.push({ x: s[0], y: s[1], radius: 20, lit: false });
+                const offsets = [[-130, -90], [130, -90], [0, 125], [-150, 80], [150, 80],
+                    [-120, 130], [120, 130], [0, -150], [-190, 0], [190, 0]];
+                for (const o of offsets) {
+                    if (this.props.braziers.length >= def.target) break;
+                    const x = cx + o[0];
+                    const y = cy + o[1];
+                    if (this.insideObstacle(x, y, 26)) continue; // 火盆不出生在石头内
+                    this.props.braziers.push({ x: x, y: y, radius: 20, lit: false });
+                }
+                while (this.props.braziers.length < def.target) {
+                    const s = offsets[this.props.braziers.length % offsets.length];
+                    this.props.braziers.push({ x: cx + s[0], y: cy + s[1], radius: 20, lit: false });
                 }
             } else if (def.type === 'orb') {
-                this.props.orb = { x: cx - 150, y: cy + 110, vx: 0, vy: 0, radius: 20 };
-                this.props.orbGoal = { x: cx + 150, y: cy - 110, radius: 42 };
+                // 光球起点 / 目标圈及两者连线均避开石头，避免任务道具卡进岩石
+                const offsets = [[-150, 110], [150, -110], [-190, -120], [190, 120],
+                    [-210, 0], [210, 0], [0, 210], [0, -210], [-150, -150], [150, 150],
+                    [-230, 110], [230, -110], [-110, 190], [110, -190]];
+                let start = null;
+                let goal = null;
+                for (const a of offsets) {
+                    const sx = cx + a[0];
+                    const sy = cy + a[1];
+                    if (this.insideObstacle(sx, sy, 26)) continue;
+                    for (const b of offsets) {
+                        const gx = cx + b[0];
+                        const gy = cy + b[1];
+                        if (Math.hypot(gx - sx, gy - sy) < 220) continue;
+                        if (this.insideObstacle(gx, gy, 46)) continue;
+                        if (!this.segmentClearOfObstacles(sx, sy, gx, gy, 26)) continue;
+                        start = { x: sx, y: sy };
+                        goal = { x: gx, y: gy };
+                        break;
+                    }
+                    if (start) break;
+                }
+                if (!start) {
+                    start = { x: cx - 150, y: cy + 110 };
+                    goal = { x: cx + 150, y: cy - 110 };
+                }
+                this.props.orb = { x: start.x, y: start.y, vx: 0, vy: 0, radius: 20 };
+                this.props.orbGoal = { x: goal.x, y: goal.y, radius: 42 };
             }
             this.setBanner('📜 任务：' + def.name + ' · ' + def.goal, 2.4);
         }
@@ -1374,6 +1408,15 @@ window.SR = window.SR || {};
             return false;
         }
 
+        segmentClearOfObstacles(x1, y1, x2, y2, radius) {
+            const steps = 12;
+            for (let i = 0; i <= steps; ++i) {
+                const t = i / steps;
+                if (this.insideObstacle(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, radius)) return false;
+            }
+            return true;
+        }
+
         updateEnemies(dt) {
             const p = this.player;
             const phasing = p.invuln > 0 || p.dashTimer > 0; // 无敌帧 / 闪避期可穿怪不穿墙
@@ -1849,7 +1892,13 @@ window.SR = window.SR || {};
                 orb.vy *= Math.pow(0.25, dt);
                 orb.x += orb.vx * dt;
                 orb.y += orb.vy * dt;
-                this.clampToRoom(orb, orb.radius);
+                // 光球同样受石头阻挡，不能穿进岩石（撞石前减速并沿表面滑出）
+                if (this.insideObstacle(orb.x + orb.vx * dt * 2, orb.y + orb.vy * dt * 2,
+                    orb.radius + 2)) {
+                    orb.vx *= 0.25;
+                    orb.vy *= 0.25;
+                }
+                this.collideObstacles(orb, orb.radius);
                 if (dist(orb, goal) < goal.radius) {
                     goal.reached = true;
                     this.addFloat(goal.x, goal.y - 26, '光球入阵！', '#ffd54f');

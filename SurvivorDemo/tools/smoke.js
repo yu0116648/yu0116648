@@ -895,7 +895,7 @@ assert(C.ROOM_TYPES && Object.keys(C.ROOM_TYPES).length === 3 &&
     /SR\.Platform && SR\.Platform\.clearSnapshot/.test(engineSrc),
     'engine records codex from config ids and uses platform for snapshots');
 const htmlSrc2 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-assert(/src\/meta\.js\?v=54/.test(htmlSrc2) && /src\/platform\.js\?v=54/.test(htmlSrc2) &&
+assert(/src\/meta\.js\?v=55/.test(htmlSrc2) && /src\/platform\.js\?v=55/.test(htmlSrc2) &&
     /id="metaBtn"/.test(htmlSrc2) && /id="dailySeedBtn"/.test(htmlSrc2) &&
     /id="copyResultBtn"/.test(htmlSrc2) && /id="shareCardBtn"/.test(htmlSrc2) &&
     /id="shareModal"/.test(htmlSrc2),
@@ -1313,8 +1313,8 @@ assert(rSummary.mutation === null && rSummary.mutationName === '标准（无变�
 
 assert(/id="mutationCards"/.test(htmlSrc2) && /id="stagePactWrap"/.test(htmlSrc2) &&
     /id="stagePactCards"/.test(htmlSrc2) && /id="relicPanel"/.test(htmlSrc2) &&
-    /src\/config\.js\?v=54/.test(htmlSrc2) && /src\/engine\.js\?v=54/.test(htmlSrc2) &&
-    /src\/ui\.js\?v=54/.test(htmlSrc2),
+    /src\/config\.js\?v=55/.test(htmlSrc2) && /src\/engine\.js\?v=55/.test(htmlSrc2) &&
+    /src\/ui\.js\?v=55/.test(htmlSrc2),
     'v=54 menu mutation, stage pact and relic choice DOM wired');
 assert(/buildMutationCards/.test(uiSrc) && /renderStagePactPanel/.test(uiSrc) &&
     /chooseStagePact/.test(uiSrc) && /mutationName/.test(uiSrc) && /pactNames/.test(uiSrc) &&
@@ -1325,4 +1325,60 @@ assert(/createRng\(SR\.hashSeed\(seed \+ '\|mutation'\)\)/.test(uiSrc) &&
     /this\.contract = false;[\s\S]*this\.stagePacts = \[\];/.test(engineSrc),
     'derived mutation RNG, v1 snapshot migration and pact/contract naming separation in place');
 
-console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites / reaction-combo / boss-telegraph / dash-phasing / cursed-chest / pause-snapshot / sticker-monster-art / meta-codex-achievements / daily-seed / share-card / platform-adapter / spatial-hash / viewport-culling / ambient-halo / feedback-throttle / visibility-pause / room-cache / zero-alloc-targets / hud-dirty-check / fx-cap / projectile-cull / rule-relics / stage-pacts / mutations / snapshot-v2');
+// 9j. 修复：属性卡 0% 增幅回归 + 推光球 / 火盆不穿石头
+const nullOptsCards = SR.drawUpgradeOptions(SR.createRng(SR.hashSeed('null-opts')),
+    baseStats, 10, null, 3, null);
+assert(nullOptsCards.length === 3 && nullOptsCards.every(function (c) {
+    return c.inc >= C.cards.minIncrease && c.inc <= C.cards.maxIncrease &&
+        c.tier === SR.cardTierFor(c.inc) &&
+        (c.kind === 'signature' || (c.statKey === 'attackIntervalMult' ? c.delta < 0 : c.delta > 0));
+}), 'null draw options still roll 10-50% cards with matching tier');
+const engineCards = new SR.Game({ seed: 'engine-card-inc', characterId: 'reginald', themeId: 'hall' });
+engineCards.openUpgradeChoices('level');
+assert(engineCards.upgradeChoices.length >= 3 && engineCards.upgradeChoices.every(function (c) {
+    return c.inc >= C.cards.minIncrease && c.inc <= C.cards.maxIncrease &&
+        c.tier === SR.cardTierFor(c.inc) &&
+        (c.kind === 'signature' || (c.statKey === 'attackIntervalMult' ? c.delta < 0 : c.delta > 0));
+}), 'engine upgrade roll never produces 0% legendary cards');
+const minimalCards = new SR.Game({ seed: 'minimal-card-inc', characterId: 'reginald', themeId: 'hall' });
+minimalCards.stagePacts.push('minimalism');
+minimalCards.openUpgradeChoices('level');
+assert(minimalCards.upgradeChoices.length === 4 && minimalCards.upgradeChoices.every(function (c) {
+    return c.inc >= C.cards.minIncrease && c.inc <= 0.29 &&
+        (c.tier.id === 'common' || c.tier.id === 'elite');
+}), 'minimalism still rolls valid white/blue 10-29% cards');
+
+let orbSpawnChecks = 0;
+let brazierSpawnChecks = 0;
+for (const mapId of C.dungeon.mapOrder) {
+    for (let t = 0; t < C.dungeon.templates.length; ++t) {
+        const qg = new SR.Game({ seed: 'quest-rock-' + mapId + '-' + t,
+            characterId: 'reginald', themeId: mapId });
+        qg.obstacles = [];
+        qg.buildObstacles();
+        qg.setupQuest(C.quests.find(function (q) { return q.id === 'orb'; }));
+        const orb = qg.props.orb, goal = qg.props.orbGoal;
+        assert(orb && goal && !qg.insideObstacle(orb.x, orb.y, orb.radius + 2) &&
+            !qg.insideObstacle(goal.x, goal.y, 46) &&
+            qg.segmentClearOfObstacles(orb.x, orb.y, goal.x, goal.y, orb.radius + 2),
+            'push-orb start, goal and path stay clear of rocks on ' + mapId + ' template ' + t);
+        orbSpawnChecks++;
+        qg.setupQuest(C.quests.find(function (q) { return q.id === 'braziers'; }));
+        assert(qg.props.braziers.every(function (b) {
+            return !qg.insideObstacle(b.x, b.y, b.radius + 2);
+        }), 'braziers never spawn inside rocks on ' + mapId + ' template ' + t);
+        brazierSpawnChecks++;
+    }
+}
+assert(orbSpawnChecks === 40 && brazierSpawnChecks === 40, 'all 5 maps x 8 templates checked');
+const push = new SR.Game({ seed: 'orb-push-rock', characterId: 'reginald', themeId: 'hall' });
+const rock = push.obstacles[0];
+push.props.orb = { x: rock.x - 60, y: rock.y + rock.h / 2, vx: 0, vy: 0, radius: 20 };
+push.props.orbGoal = { x: rock.x + rock.w + 120, y: rock.y + rock.h / 2, radius: 42 };
+push.player.x = push.props.orb.x - 40;
+push.player.y = push.props.orb.y;
+for (let i = 0; i < 20; ++i) push.updatePickups(0.05);
+assert(!push.insideObstacle(push.props.orb.x, push.props.orb.y, push.props.orb.radius + 1),
+    'pushing orb against a rock never buries it inside the rock');
+
+console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites / reaction-combo / boss-telegraph / dash-phasing / cursed-chest / pause-snapshot / sticker-monster-art / meta-codex-achievements / daily-seed / share-card / platform-adapter / spatial-hash / viewport-culling / ambient-halo / feedback-throttle / visibility-pause / room-cache / zero-alloc-targets / hud-dirty-check / fx-cap / projectile-cull / rule-relics / stage-pacts / mutations / snapshot-v2 / card-inc-fix / orb-rock-collision');
