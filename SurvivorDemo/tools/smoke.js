@@ -382,6 +382,7 @@ assert(!zone.inBossZone && zone.player.hp === hpOutside, 'leaving boss zone stop
 
 // 8e. 键盘映射回归检查（WASD / 方向键 / Esc 与 P 暂停 / 数字键）
 const uiSrc = fs.readFileSync(path.join(src, 'ui.js'), 'utf8');
+const engineSrc = fs.readFileSync(path.join(src, 'engine.js'), 'utf8');
 assert(/KeyW[\s\S]*?g\.input\.up/.test(uiSrc) && /KeyS[\s\S]*?g\.input\.down/.test(uiSrc) &&
     /KeyA[\s\S]*?g\.input\.left/.test(uiSrc) && /KeyD[\s\S]*?g\.input\.right/.test(uiSrc),
     'WASD keyboard mapping uses physical key codes');
@@ -571,5 +572,29 @@ assert(/\.mobile-ui\.landscape-mode #game/.test(cssSrc) && /rotate\(90deg\)/.tes
     'software landscape rotation CSS present');
 assert(/maxTouchPoints/.test(uiSrc) && /landscapeRequested/.test(uiSrc) &&
     /setTimeout\(/.test(uiSrc), 'touch detection and silent-fullscreen fallback hardened');
+
+// 9c. 程序化场景音乐与美术打磨契约
+const audioSandbox = { SR: {} };
+// eslint-disable-next-line no-new-func
+new Function('window', fs.readFileSync(path.join(src, 'audio.js'), 'utf8'))(audioSandbox);
+const music = audioSandbox.SR.SFX;
+assert(music && typeof music.startMusic === 'function' &&
+    typeof music.setMusicMode === 'function' && typeof music.stopMusic === 'function',
+    'procedural BGM controls exposed');
+for (const key of ['hit', 'crit', 'hurt', 'pickup', 'heal', 'magnet', 'meteor', 'card',
+    'levelup', 'dash', 'reaction', 'portal', 'bossSpawn', 'shieldBreak', 'boss', 'death', 'victory']) {
+    assert(typeof music[key] === 'function', 'sfx present: ' + key);
+}
+music.setMusicMode('boss'); // 未启动调度器时只切换场景，不提前创建 AudioContext
+assert(/syncMusic/.test(uiSrc) && /startMusic\('battle'\)/.test(uiSrc) &&
+    /setMusicMode\('menu'\)/.test(uiSrc), 'UI switches BGM mode by screen and boss state');
+assert(/bossSpawn/.test(engineSrc) && /meteor\(\)/.test(engineSrc) &&
+    /shieldBreak/.test(engineSrc), 'engine triggers boss/meteor/shield-break SFX');
+const rendererSrc = fs.readFileSync(path.join(src, 'renderer.js'), 'utf8');
+const spritesSrc = fs.readFileSync(path.join(src, 'sprites.js'), 'utf8');
+assert(/drawAmbient/.test(rendererSrc) && /this\.ambient/.test(rendererSrc) &&
+    /lineDashOffset/.test(rendererSrc), 'themed ambient particles and animated effects rendered');
+assert(/phase2/.test(spritesSrc) && /enraged/.test(spritesSrc) &&
+    /b\.shield > 0/.test(spritesSrc), 'boss phase/enrage aura and shield visual present');
 
 console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites');
