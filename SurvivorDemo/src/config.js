@@ -288,6 +288,9 @@ window.SR = window.SR || {};
             phase2HpRatio: 0.5,
             reinforceMin: 14,
             reinforceMax: 18,
+            zoneDamage: 3,              // 站在大 Boss 领域内每秒承伤
+            zoneMiniDamage: 2,          // 站在小 Boss 领域内每秒承伤
+            zoneDamageInterval: 1.0,
             // 5 波怪潮结束后先刷小 Boss，击败后再刷 5 波，最后刷大 Boss
             mini: {
                 id: 'mini', name: '裂隙守卫', hp: 340, shield: 0, dr: 0.10,

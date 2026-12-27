@@ -129,6 +129,9 @@ window.SR = window.SR || {};
                 const seed = $('seedInput').value.trim() || '20261226';
                 this.startGame(seed, this.selectedChar, this.selectedTheme, this.selectedMode);
             });
+            $('seedInput').addEventListener('keydown', (e) => {
+                if (e.code === 'Enter' || e.code === 'NumpadEnter') $('startBtn').click();
+            });
             $('backMenuBtn').addEventListener('click', () => {
                 this.game = null;
                 this.showScreen('menu');
@@ -167,60 +170,130 @@ window.SR = window.SR || {};
             this.syncHUD();
         }
 
+        clearInput() {
+            if (!this.game) return;
+            const input = this.game.input;
+            input.up = input.down = input.left = input.right = input.dash = input.pointerDown = false;
+        }
+
         bindGameControls() {
-            const keyState = (code, down) => {
-                if (!this.game) return;
-                const k = code.toLowerCase();
-                if (k === 'w' || code === 'ArrowUp') this.game.input.up = down;
-                if (k === 's' || code === 'ArrowDown') this.game.input.down = down;
-                if (k === 'a' || code === 'ArrowLeft') this.game.input.left = down;
-                if (k === 'd' || code === 'ArrowRight') this.game.input.right = down;
-                if ((code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight') && down) {
-                    this.game.input.dash = true;
+            const navCodes = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab', 'NumpadEnter'];
+            const keyState = (e, down) => {
+                const g = this.game;
+                if (!g) return;
+                const code = e.code || '';
+                const key = (e.key || '').toLowerCase();
+                if (code === 'KeyW' || code === 'ArrowUp' || key === 'w' || key === 'arrowup') {
+                    g.input.up = down;
+                }
+                if (code === 'KeyS' || code === 'ArrowDown' || key === 's' || key === 'arrowdown') {
+                    g.input.down = down;
+                }
+                if (code === 'KeyA' || code === 'ArrowLeft' || key === 'a' || key === 'arrowleft') {
+                    g.input.left = down;
+                }
+                if (code === 'KeyD' || code === 'ArrowRight' || key === 'd' || key === 'arrowright') {
+                    g.input.right = down;
+                }
+                if (down && (code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight' ||
+                    key === ' ' || key === 'shift')) {
+                    g.input.dash = true;
                 }
             };
-            window.addEventListener('keydown', (e) => {
-                if (!this.game) return;
-                if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(e.code) >= 0) {
-                    e.preventDefault();
-                }
+            const togglePause = () => {
                 const g = this.game;
-                if (e.code === 'Escape') {
-                    if (g.phase === 'playing') { g.paused = !g.paused; this.syncPanels(); }
+                if (!g) return;
+                if (g.phase === 'playing' || g.paused) {
+                    g.paused = !g.paused;
+                    if (g.paused) this.clearInput();
+                    this.syncPanels();
+                }
+            };
+            const onKeyDown = (e) => {
+                const g = this.game;
+                if (!g || e.isComposing) return;
+                const code = e.code || '';
+                const key = (e.key || '').toLowerCase();
+                if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
+                    if (code === 'Enter' || code === 'NumpadEnter') {
+                        e.preventDefault();
+                        if (g.phase === 'result') g.finishRun(true);
+                    }
                     return;
                 }
-                if (e.code === 'KeyC') { this.togglePanel(); return; }
-                if (e.code === 'KeyE' && g.phase === 'playing') { g.openPendingChoice(); return; }
-                if (e.code === 'Tab') {
-                    e.preventDefault();
+                if (navCodes.indexOf(code) >= 0) e.preventDefault();
+
+                if (code === 'Escape' || key === 'escape') {
+                    if (g.phase === 'playing' || g.paused) togglePause();
+                    else if (g.phase === 'room_clear' || g.phase === 'map_clear' || g.phase === 'victory_choice') {
+                        g.finishRun(true);
+                    }
+                    return;
+                }
+                if (code === 'KeyP' || key === 'p') { togglePause(); return; }
+                if (code === 'KeyH' || key === 'h') {
+                    if (g.phase === 'playing' && !g.paused) {
+                        this.clearInput();
+                        g.paused = true;
+                        this.syncPanels();
+                    }
+                    return;
+                }
+                if (code === 'KeyM' || key === 'm') {
+                    if (SR.SFX) {
+                        SR.SFX.muted = !SR.SFX.muted;
+                        g.setBanner(SR.SFX.muted ? '音效已静音（M）' : '音效已开启（M）', 1.2);
+                    }
+                    return;
+                }
+                if (g.paused) {
+                    if (code === 'Enter' || code === 'NumpadEnter' || code === 'Space') togglePause();
+                    return;
+                }
+                if (code === 'KeyC' || key === 'c') { this.togglePanel(); return; }
+                if (code === 'KeyE' || key === 'e') {
+                    if (g.phase === 'playing') { this.clearInput(); g.openPendingChoice(); }
+                    return;
+                }
+                if (code === 'Tab') {
                     if (g.attackMode === 'melee' && g.phase === 'playing') g.toggleAutoAttack();
                     return;
                 }
-                if (e.code === 'KeyF' && g.phase === 'playing') { g.toggleAttackMode(); return; }
-                if (g.phase === 'upgrade' && ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code) >= 0) {
-                    g.chooseUpgrade(Number(e.code.slice(-1)) - 1); return;
+                if (code === 'KeyF' || key === 'f') {
+                    if (g.phase === 'playing') g.toggleAttackMode();
+                    return;
                 }
-                if (g.phase === 'element' && ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code) >= 0) {
-                    g.chooseElement(Number(e.code.slice(-1)) - 1); return;
+                const digit = /^Digit([1-4])$/.exec(code) || /^Numpad([1-4])$/.exec(code);
+                const n = digit ? Number(digit[1]) : (/^[1-4]$/.test(key) ? Number(key) : 0);
+                if (n) {
+                    if (g.phase === 'upgrade' && n <= 3) { g.chooseUpgrade(n - 1); return; }
+                    if (g.phase === 'element') { g.chooseElement(n - 1); return; }
+                    if (g.phase === 'fusion') { g.chooseFusion(n - 1); return; }
+                    if (g.phase === 'portal' && n <= 2) { g.choosePortal(n - 1); return; }
                 }
-                if (g.phase === 'fusion' && ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code) >= 0) {
-                    g.chooseFusion(Number(e.code.slice(-1)) - 1); return;
+                if (g.phase === 'upgrade' && (code === 'KeyR' || key === 'r')) {
+                    g.refreshUpgrades();
+                    this.lastPhase = '';
+                    this.syncPanels();
+                    return;
                 }
-                if (g.phase === 'portal' && ['Digit1', 'Digit2'].indexOf(e.code) >= 0) {
-                    g.choosePortal(Number(e.code.slice(-1)) - 1); return;
+                if (g.phase === 'room_clear' || g.phase === 'map_clear' || g.phase === 'victory_choice') {
+                    if (code === 'Enter' || code === 'NumpadEnter' || code === 'Space') {
+                        if (g.phase === 'room_clear') g.nextRoom();
+                        else if (g.phase === 'map_clear') g.nextMap();
+                        else g.continueEndless();
+                        return;
+                    }
                 }
-                if (g.phase === 'result' && e.code === 'KeyR') {
+                if (g.phase === 'result' && (code === 'KeyR' || key === 'r')) {
                     this.startGame(g.seedText, this.selectedChar, this.selectedTheme, this.selectedMode);
                     return;
                 }
-                keyState(e.code, true);
-            });
-            window.addEventListener('keyup', (e) => keyState(e.code, false));
-            window.addEventListener('blur', () => {
-                if (!this.game) return;
-                const input = this.game.input;
-                input.up = input.down = input.left = input.right = input.dash = input.pointerDown = false;
-            });
+                keyState(e, true);
+            };
+            window.addEventListener('keydown', onKeyDown, true);
+            window.addEventListener('keyup', (e) => keyState(e, false), true);
+            window.addEventListener('blur', () => this.clearInput());
 
             const canvas = $('canvas');
             const updateAim = (e) => {

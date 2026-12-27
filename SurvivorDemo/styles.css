@@ -304,7 +304,7 @@ kbd {
 #canvas { display: block; width: 100%; height: auto; aspect-ratio: 1080 / 640; touch-action: none; outline: none; }
 
 .boss-hud {
-    position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6;
     width: min(560px, 90%);
     background: rgba(255, 253, 249, 0.95);
     border: 2px solid #ff9fb1;
@@ -316,15 +316,17 @@ kbd {
 .boss-name { font-weight: 800; font-size: 14px; color: #d13c5a; }
 .boss-phase { background: #ffe9ef; color: #c94b75; border-radius: 6px; padding: 2px 6px; font-weight: 700; }
 .boss-enrage { margin-left: auto; color: #e53950; font-weight: 800; }
-.boss-bars { display: flex; flex-direction: column; gap: 4px; }
-.boss-hp .bar-fill { background: linear-gradient(90deg, #ff7a8f, #ff4d6d); }
-.boss-shield { display: none; height: 12px; }
+.boss-bars { display: flex; flex-direction: column; gap: 5px; }
+.boss-hp { flex: none; height: 24px; border: 2px solid #d13c5a; }
+.boss-hp span { font-size: 13px; color: #3b1a2a; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9); }
+.boss-hp .bar-fill { background: linear-gradient(90deg, #ff8fa3, #ff4d6d); }
+.boss-shield { display: none; flex: none; height: 16px; }
 .boss-shield.active { display: block; }
 .boss-shield .bar-fill { background: linear-gradient(90deg, #8ad9ff, #5cc8ff); }
 .boss-mechanic { font-size: 10px; color: var(--ink-soft); margin-top: 5px; }
 
 .pending-float {
-    position: absolute; top: 12px; right: 12px; z-index: 4;
+    position: absolute; top: 104px; right: 12px; z-index: 4;
     display: flex; align-items: center; gap: 10px;
     background: linear-gradient(135deg, #fff6dc, #ffe2ee);
     border: 2.5px solid #ffbe4f;
@@ -380,7 +382,7 @@ kbd {
     display: grid; place-items: center;
     background: rgba(60, 48, 100, 0.36);
     backdrop-filter: blur(4px);
-    z-index: 5;
+    z-index: 10;
     padding: 16px;
 }
 .panel-card {
@@ -394,7 +396,14 @@ kbd {
     box-shadow: 0 20px 48px rgba(60, 40, 110, 0.26);
 }
 .panel-card.wide { width: min(780px, 100%); }
-.panel-card.compact { width: min(360px, 100%); text-align: center; }
+.panel-card.compact { width: min(460px, 100%); text-align: center; }
+.key-guide {
+    display: grid; gap: 6px; text-align: left;
+    margin-top: 10px; padding: 10px 14px;
+    background: rgba(125, 106, 209, 0.08);
+    border: 1px dashed var(--border); border-radius: 12px;
+    font-size: 12px; color: var(--ink-soft); line-height: 1.5;
+}
 .panel-card h2 { margin: 4px 0 8px; font-size: 24px; }
 .panel-desc { margin: 0 0 16px; font-size: 12px; line-height: 1.6; color: var(--ink-soft); }
 .panel-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
@@ -596,7 +605,7 @@ kbd {
     .game-title { font-size: 34px; }
     .char-grid, .choice-cards.four, .theme-grid { grid-template-columns: minmax(0, 1fr); }
     .char-portrait { width: 54px; height: 60px; }
-    .pending-float { position: fixed; top: 10px; right: 10px; z-index: 15; }
+    .pending-float { position: fixed; top: 104px; right: 10px; z-index: 15; }
     .menu-row, .menu-footer { flex-direction: column; align-items: stretch; }
     .menu-footer .btn { width: 100%; }
     .rules-note { justify-content: center; }

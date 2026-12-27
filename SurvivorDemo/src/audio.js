@@ -16,6 +16,7 @@ window.SR = window.SR || {};
     }
 
     function tone(freq, duration, type, volume, slideTo) {
+        if (SR.SFX.muted) return;
         const ac = ensure();
         if (!ac) return;
         const osc = ac.createOscillator();
@@ -32,6 +33,7 @@ window.SR = window.SR || {};
     }
 
     SR.SFX = {
+        muted: false,
         hit: function () { tone(240, 0.06, 'triangle', 0.045, 120); },
         hurt: function () { tone(160, 0.16, 'sawtooth', 0.09, 70); },
         pickup: function () { tone(660, 0.09, 'sine', 0.05, 980); },

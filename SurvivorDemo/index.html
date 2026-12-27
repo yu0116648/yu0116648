@@ -94,7 +94,7 @@
                             <button id="modeBtn" class="btn tiny ghost">切换 F</button>
                             <button id="autoBtn" class="btn tiny ghost">自动攻击：开 Tab</button>
                             <button id="panelBtn" class="btn tiny ghost">属性 C</button>
-                            <button id="pauseBtn" class="btn tiny ghost">暂停 Esc</button>
+                            <button id="pauseBtn" class="btn tiny ghost">暂停 Esc / P</button>
                         </div>
                     </div>
                 </div>
@@ -185,11 +185,19 @@
                         </div>
                     </div>
 
-                    <!-- 暂停 -->
+                    <!-- 暂停 / 快捷键一览 -->
                     <div id="pausePanel" class="overlay-panel hidden">
                         <div class="panel-card compact">
-                            <div class="panel-eyebrow">PAUSED</div>
+                            <div class="panel-eyebrow">PAUSED · KEYBOARD GUIDE</div>
                             <h2>暂停</h2>
+                            <div class="key-guide">
+                                <div><kbd>WASD</kbd> / <kbd>方向键</kbd> 移动　<kbd>空格</kbd> / <kbd>Shift</kbd> 闪避</div>
+                                <div><kbd>F</kbd> 远程 / 近战　<kbd>Tab</kbd> 近战自动攻击开关</div>
+                                <div><kbd>E</kbd> 领取升级卡　<kbd>C</kbd> 属性面板　<kbd>M</kbd> 静音</div>
+                                <div><kbd>1</kbd>~<kbd>4</kbd> 选卡 / 元素 / 融合　<kbd>R</kbd> 刷新卡牌</div>
+                                <div><kbd>Esc</kbd> / <kbd>P</kbd> 暂停与继续　<kbd>H</kbd> 查看本页</div>
+                                <div><kbd>Enter</kbd> 进入下一房 / 新地图　<kbd>R</kbd> 结算后重开</div>
+                            </div>
                             <div class="panel-actions">
                                 <button id="resumeBtn" class="btn primary">继续</button>
                                 <button id="abandonBtn" class="btn ghost">放弃本局（归零）</button>
@@ -206,6 +214,9 @@
                     <span><kbd>空格</kbd>/<kbd>Shift</kbd> 闪避</span>
                     <span><kbd>C</kbd> 属性面板</span>
                     <span><kbd>E</kbd> 领取右上角升级卡</span>
+                    <span><kbd>Esc</kbd>/<kbd>P</kbd> 暂停</span>
+                    <span><kbd>M</kbd> 静音</span>
+                    <span><kbd>H</kbd> 快捷键</span>
                     <span id="bottomInfo" class="bottom-info"></span>
                 </div>
             </div>

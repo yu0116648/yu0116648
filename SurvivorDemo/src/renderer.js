@@ -182,6 +182,19 @@ window.SR = window.SR || {};
             ctx.font = 'bold 15px "PingFang SC", "Microsoft YaHei", sans-serif';
             ctx.textAlign = 'center';
             ctx.fillText(z.label, 0, -z.r - 14);
+            if (z.type === 'boss' && game.inBossZone) {
+                const warnAlpha = 0.65 + Math.sin(this.time * 9) * 0.3;
+                ctx.strokeStyle = z.color;
+                ctx.lineWidth = 5;
+                ctx.globalAlpha = warnAlpha;
+                ctx.setLineDash([18, 10]);
+                ctx.beginPath(); ctx.arc(0, 0, z.r * pulse, 0, Math.PI * 2); ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.globalAlpha = 1;
+                ctx.fillStyle = '#e53950';
+                ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+                ctx.fillText('⚠ 领域灼烧 · 角色承伤中', 0, -z.r - 34);
+            }
             ctx.restore();
         }
 
@@ -341,6 +354,23 @@ window.SR = window.SR || {};
             if (boss.status.acidStacks > 0) {
                 SR.Sprites.drawElementGlyph(ctx, 'acid', ix, -boss.radius - 30, 10);
             }
+            // 头顶常驻血条（场景内直接可见数值）
+            const bw = Math.max(84, boss.radius * 3);
+            const bh = 10;
+            const by = -boss.radius - 54;
+            ctx.fillStyle = 'rgba(38, 28, 62, 0.85)';
+            ctx.fillRect(-bw / 2 - 2, by - 2, bw + 4, bh + 4);
+            ctx.fillStyle = '#ff4d6d';
+            ctx.fillRect(-bw / 2, by, bw * Math.max(0, boss.hp / boss.maxHp), bh);
+            if (boss.maxShield > 0 && boss.shield > 0) {
+                ctx.fillStyle = '#5cc8ff';
+                ctx.fillRect(-bw / 2, by - 6, bw * Math.max(0, boss.shield / boss.maxShield), 4);
+            }
+            ctx.font = 'bold 10px "Segoe UI", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(Math.ceil(boss.hp) + ' / ' + boss.maxHp, 0, by + bh / 2 + 0.5);
             ctx.restore();
         }
 

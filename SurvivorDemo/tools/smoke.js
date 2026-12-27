@@ -314,6 +314,42 @@ lastMap.boss.hp = 0;
 lastMap.finishBoss();
 assert(lastMap.phase === 'victory_choice', 'defeating the last map big boss wins the game');
 
+// 8d. Boss 领域内角色承伤，离开领域立即停止
+assert(C.boss.zoneDamage > 0 && C.boss.zoneMiniDamage > 0 && C.boss.zoneDamageInterval > 0,
+    'boss zone damage configured');
+const zone = new SR.Game({ seed: 'zone-dmg', characterId: 'reginald', themeId: 'hall' });
+zone.startBoss(false);
+zone.player.x = zone.zone.x;
+zone.player.y = zone.zone.y;
+zone.player.hp = zone.player.maxHp;
+zone.player.invuln = 0;
+zone.zoneDamageTimer = 0;
+const hpInZone = zone.player.hp;
+zone.updateBossZone(0.05);
+assert(zone.inBossZone && zone.player.hp < hpInZone &&
+    zone.statsRuntime.sources['承伤 · BOSS 领域灼烧'] > 0, 'player takes damage inside big boss zone');
+const hpTicking = zone.player.hp;
+zone.player.invuln = 0;
+zone.updateBossZone(C.boss.zoneDamageInterval + 0.02);
+assert(zone.player.hp < hpTicking, 'boss zone damage ticks on interval');
+zone.player.x = 60;
+zone.player.y = 60;
+zone.zoneDamageTimer = 0;
+const hpOutside = zone.player.hp;
+for (let i = 0; i < 10; ++i) zone.updateBossZone(C.boss.zoneDamageInterval + 0.02);
+assert(!zone.inBossZone && zone.player.hp === hpOutside, 'leaving boss zone stops damage');
+
+// 8e. 键盘映射回归检查（WASD / 方向键 / Esc 与 P 暂停 / 数字键）
+const uiSrc = fs.readFileSync(path.join(src, 'ui.js'), 'utf8');
+assert(/KeyW[\s\S]*?g\.input\.up/.test(uiSrc) && /KeyS[\s\S]*?g\.input\.down/.test(uiSrc) &&
+    /KeyA[\s\S]*?g\.input\.left/.test(uiSrc) && /KeyD[\s\S]*?g\.input\.right/.test(uiSrc),
+    'WASD keyboard mapping uses physical key codes');
+assert(/code === 'Escape'[\s\S]*?togglePause\(\)/.test(uiSrc) &&
+    /code === 'KeyP'[\s\S]*?togglePause\(\)/.test(uiSrc), 'Escape/P pause key bindings');
+assert(/Digit\(\[1-4\]\)/.test(uiSrc) && /KeyF/.test(uiSrc) && /Tab/.test(uiSrc) &&
+    /KeyC/.test(uiSrc) && /KeyE/.test(uiSrc) && /KeyM/.test(uiSrc),
+    'shortcut keys F / Tab / C / E / M / 1-4 bound');
+
 // 9. 帧循环、扩大地图、多岩石障碍、死亡归零与同种子可复现
 assert(C.canvas.roomWidth >= 2200 && C.canvas.roomHeight >= 1400, 'expanded rectangular hall');
 for (let s = 1; s <= 8; ++s) {
@@ -364,4 +400,4 @@ assert(JSON.stringify(traceRun('seed-alpha')) !== JSON.stringify(traceRun('seed-
 assert(!!SR.Sprites.drawPlayer && !!SR.Sprites.drawEnemy && !!SR.Sprites.drawBoss &&
     !!SR.Sprites.drawProp && !!SR.Sprites.drawElementGlyph, 'anime sprite models and element glyphs present');
 
-console.log('SMOKE OK: damage / lifesteal / regen / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / waves / mini-boss / big-boss / maps / reset / sprites');
+console.log('SMOKE OK: damage / lifesteal / regen / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / waves / mini-boss / big-boss / maps / reset / sprites');

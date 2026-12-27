@@ -72,6 +72,8 @@ window.SR = window.SR || {};
             this.waveSpawned = 0;
             this.waveTarget = 0;
             this.chestRespawn = 0;
+            this.zoneDamageTimer = 0;
+            this.inBossZone = false;
             this.roomTime = 0;
             this.runTime = 0;
             this.endlessCycle = 0;
@@ -490,6 +492,25 @@ window.SR = window.SR || {};
                     const count = b.enraged && C.boss.enrageReinforceHalf !== false ? 2 : 3;
                     for (let i = 0; i < count; ++i) this.spawnEnemyFromEdge('slime');
                 }
+            }
+            this.updateBossZone(dt);
+        }
+
+        /* Boss 领域内角色持续承伤，离开领域即停止 */
+        updateBossZone(dt) {
+            const inZone = !!(this.zone && this.zone.type === 'boss' && this.boss &&
+                dist(this.player, this.zone) <= this.zone.r);
+            this.inBossZone = inZone;
+            if (!inZone) {
+                this.zoneDamageTimer = Math.min(this.zoneDamageTimer, 0.25);
+                return;
+            }
+            this.zoneDamageTimer -= dt;
+            if (this.zoneDamageTimer <= 0) {
+                this.zoneDamageTimer = C.boss.zoneDamageInterval;
+                const base = this.boss.isMiniBoss ? C.boss.zoneMiniDamage : C.boss.zoneDamage;
+                this.applyDamageToPlayer(Math.round(base * (this.boss.damageScale || 1)), 'BOSS 领域灼烧');
+                this.addFloat(this.player.x, this.player.y - 42, '领域灼烧', '#ff6b81');
             }
         }
 
