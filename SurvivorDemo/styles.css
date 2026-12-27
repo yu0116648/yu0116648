@@ -324,6 +324,29 @@ kbd {
 .boss-shield.active { display: block; }
 .boss-shield .bar-fill { background: linear-gradient(90deg, #8ad9ff, #5cc8ff); }
 .boss-mechanic { font-size: 10px; color: var(--ink-soft); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.boss-telegraph { display: flex; align-items: center; gap: 8px; margin-top: 5px; font-size: 11px; font-weight: 800; color: #d13c5a; white-space: nowrap; }
+.telegraph-track { flex: 1; height: 7px; border-radius: 999px; background: #ffe0e6; overflow: hidden; border: 1px solid #ff9fb1; }
+.telegraph-fill { height: 100%; width: 0; background: linear-gradient(90deg, #ffb3c1, #ff4d6d); }
+
+.combo-hud {
+    position: absolute; bottom: 14px; left: 12px; z-index: 5;
+    min-width: 132px; padding: 6px 10px;
+    background: rgba(255, 250, 238, 0.94);
+    border: 2px solid #ffbe4f; border-radius: 12px;
+    box-shadow: 0 6px 16px rgba(255, 168, 66, 0.28);
+}
+.combo-head { font-size: 11px; font-weight: 800; color: #a86a00; }
+.combo-head b { font-size: 15px; color: #e53950; }
+.combo-track { height: 5px; margin-top: 3px; border-radius: 999px; background: #ffeccf; overflow: hidden; }
+.combo-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ffbe4f, #ff6b81); }
+.curse-hud {
+    position: absolute; bottom: 58px; left: 12px; z-index: 5;
+    font-size: 11px; font-weight: 800; color: #fff;
+    background: rgba(147, 51, 234, 0.88); border: 1.5px solid #f0abfc;
+    border-radius: 999px; padding: 4px 11px;
+    box-shadow: 0 4px 14px rgba(147, 51, 234, 0.35);
+}
+.menu-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 
 .pending-float {
     position: absolute; top: 104px; right: 12px; z-index: 4;
@@ -643,6 +666,11 @@ kbd {
 .mobile-ui .boss-hud { top: 6px; width: min(320px, 62%); padding: 5px 8px; }
 .mobile-ui .boss-name { font-size: 11px; }
 .mobile-ui .boss-mechanic { display: none; }
+.mobile-ui .boss-telegraph { font-size: 10px; margin-top: 3px; }
+.mobile-ui .combo-hud { bottom: 148px; left: 8px; top: auto; min-width: 0; padding: 4px 7px; border-width: 1.5px; }
+.mobile-ui .combo-head { font-size: 9px; }
+.mobile-ui .combo-head b { font-size: 12px; }
+.mobile-ui .curse-hud { bottom: 188px; left: 8px; top: auto; font-size: 9px; padding: 3px 8px; }
 .mobile-ui .pending-float { top: 100px; right: 8px; padding: 6px 9px; z-index: 9; }
 .mobile-ui .pending-icon { width: 26px; height: 26px; font-size: 15px; }
 .mobile-ui .pending-text b { font-size: 11px; }
@@ -727,4 +755,6 @@ kbd {
     .mobile-ui .touch-actions { grid-template-columns: repeat(2, 48px); gap: 6px; right: 10px; bottom: 8px; }
     .mobile-ui .touch-btn { width: 48px; height: 48px; font-size: 16px; }
     .mobile-ui .pending-float { top: 56px; }
+    .mobile-ui .combo-hud { bottom: 116px; }
+    .mobile-ui .curse-hud { bottom: 152px; }
 }

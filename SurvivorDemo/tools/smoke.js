@@ -3,6 +3,12 @@ const fs = require('fs');
 const path = require('path');
 
 global.window = global;
+const store = {};
+global.localStorage = {
+    getItem: (k) => Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null,
+    setItem: (k, v) => { store[k] = String(v); },
+    removeItem: (k) => { delete store[k]; },
+};
 const src = path.join(__dirname, '..', 'src');
 for (const file of ['config.js', 'rng.js', 'sprites.js', 'types.js', 'engine.js']) {
     // eslint-disable-next-line no-eval
@@ -167,8 +173,8 @@ assert(modeGame.attackMode === 'ranged' && modeGame.weaponForMode() === 'astral_
 // 5. 自动攻击周围怪物 + 怪物始终追击玩家 + 随时间缓慢成长 + 远程比例降低
 assert(C.spawn.rangedRatio <= 0.08 && C.spawn.baseRate <= 0.9 && C.spawn.maxOnScreen <= 150,
     'reduced monster count and ranged ratio');
-assert(C.spawn.minPlayerDistance >= 400 && C.player.dashCooldown >= 5,
-    'farther spawn distance and fewer dashes');
+assert(C.spawn.minPlayerDistance >= 400 && C.player.dashCooldown === 4.0,
+    'farther spawn distance and 4s dash cooldown');
 assert(C.scaling.hpPerMinute >= 0.1 && C.scaling.speedPerMinute >= 0.04,
     'enemy total hp and speed grow over time');
 const farSpawn = new SR.Game({ seed: 'far-spawn', characterId: 'reginald', themeId: 'hall' });
@@ -628,4 +634,148 @@ assert(typeof SR.Sprites.glyphSVG === 'function' &&
     C.fusion.options.every(function (f) { return f.icon.indexOf('<svg') === 0; }),
     'element and fusion icons are self-drawn SVG vectors');
 
-console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites');
+// 9e. 可玩性改进：元素反应连击 / Boss 招式预警 / 闪避穿怪 / 诅咒宝箱 / 暂停快照
+assert(C.elements.comboWindow === 3.5 && C.elements.comboFlash === 0.25 &&
+    C.boss.telegraphTime === 0.65, 'combo window, edge flash and boss telegraph time configured');
+const rx = new SR.Game({ seed: 'reaction-combo', characterId: 'reginald', themeId: 'hall' });
+const rxTarget = rx.spawnEnemy('slime', { x: rx.player.x + 120, y: rx.player.y });
+rx.runTime = 10;
+rxTarget.status.reactionCD = 0;
+rx.triggerReaction('fire', 'lightning', rxTarget);
+assert(rx.reactionCombo === 1 && rx.reactionComboTimer === C.elements.comboWindow &&
+    rx.reactionFlash === C.elements.comboFlash && rx.statsRuntime.maxReactionCombo === 1 &&
+    rx.floats.some(function (f) { return f.text.indexOf('反应 ×1 · 过载') >= 0; }),
+    'non-conflict reaction increments combo with float, edge flash and max record');
+rxTarget.status.reactionCD = 0;
+rx.triggerReaction('fire', 'ice', rxTarget);
+assert(rx.statsRuntime.conflicts === 1 && rx.reactionCombo === 1,
+    'fire+ice conflict does not count toward combo');
+rxTarget.status.reactionCD = 0;
+rx.triggerReaction('ice', 'lightning', rxTarget);
+assert(rx.reactionCombo === 2 && rx.statsRuntime.maxReactionCombo === 2,
+    'combo grows to 2 and records max');
+for (let i = 0; i < 80; ++i) rx.update(0.05); // 4 秒，update 单帧上限 0.05
+assert(rx.reactionCombo === 0 && rx.reactionFlash === 0 && rx.statsRuntime.maxReactionCombo === 2,
+    'combo resets after 3.5s without reaction while max is kept');
+
+const tg = new SR.Game({ seed: 'boss-telegraph', characterId: 'reginald', themeId: 'hall' });
+tg.startBoss();
+tg.player.x = 60; tg.player.y = 60;
+tg.bossAttack(tg.boss);
+assert(!!tg.boss.telegraph && tg.boss.telegraph.timer === C.boss.telegraphTime &&
+    tg.boss.telegraph.max === C.boss.telegraphTime &&
+    typeof tg.boss.telegraph.angle === 'number', 'bossAttack arms 0.65s telegraph with locked angle');
+const projBefore = tg.projectiles.length, hazBefore = tg.hazards.length, hpBeforeTg = tg.player.hp;
+for (let i = 0; i < 10; ++i) tg.updateBoss(0.05); // 0.50s 仍在预警期
+assert(!!tg.boss.telegraph && tg.projectiles.length === projBefore &&
+    tg.hazards.length === hazBefore && tg.player.hp === hpBeforeTg,
+    'telegraph phase releases no pattern damage');
+for (let i = 0; i < 5; ++i) tg.updateBoss(0.05); // 预警结束
+assert(tg.boss.telegraph === null, 'telegraph completes and releases the attack');
+
+const dash = new SR.Game({ seed: 'dash-phase', characterId: 'reginald', themeId: 'hall' });
+dash.obstacles = [];
+dash.player.x = 1200; dash.player.y = 800;
+const toucher = dash.spawnEnemy('slime', { x: dash.player.x + 6, y: dash.player.y });
+toucher.moving = false; toucher.speed = 0;
+dash.player.invuln = 1.0; dash.player.dashTimer = 0.5;
+const dashHp = dash.player.hp, dashX = dash.player.x;
+dash.updateEnemies(0.05);
+assert(dash.player.hp === dashHp && Math.abs(dash.player.x - dashX) < 1e-6,
+    'invuln/dash phases through monster contact damage and push');
+dash.player.invuln = 0; dash.player.dashTimer = 0;
+dash.updateEnemies(0.05);
+assert(dash.player.hp < dashHp || Math.abs(dash.player.x - dashX) >= 1,
+    'normal state still takes contact damage and push');
+dash.player.x = 10; dash.player.dashTimer = 0.3; dash.player.dashVx = -900; dash.player.dashVy = 0;
+dash.updatePlayer(0.05);
+assert(dash.player.x >= C.canvas.wallThickness + dash.player.radius,
+    'dashing player still collides with room wall');
+
+assert(C.bonuses.cursedChestChance === 0.25 && C.bonuses.curseWaveCount === 2 &&
+    C.bonuses.curseWaveMult === 1.3 && C.bonuses.cursedRelicPool.length > 0,
+    'cursed chest chance, relic pool and 2-wave +30% cost configured');
+let cursedRooms = 0;
+for (let i = 0; i < 200; ++i) {
+    const cp = new SR.Game({ seed: 'curse-prob-' + i, characterId: 'reginald', themeId: 'hall' });
+    if (cp.props.chest && cp.props.chest.cursed) cursedRooms++;
+}
+assert(cursedRooms > 30 && cursedRooms < 70, 'cursed chest occurs at about 25% from the single rng stream');
+const cc = new SR.Game({ seed: 'cursed-open', characterId: 'reginald', themeId: 'hall' });
+const relicsBefore = cc.relics.length;
+cc.props.chest = { x: cc.player.x, y: cc.player.y, radius: 24, opened: false, cursed: true };
+cc.updatePickups(0.016);
+assert(cc.relics.length === relicsBefore + 1 && cc.curseWavesLeft === 2 &&
+    cc.curseWaveMult === 1.3 && cc.props.chest === null,
+    'cursed chest grants a relic, disappears and applies 2-wave curse');
+cc.wave = 1;
+cc.startWave();
+const cursedTarget = cc.waveTarget;
+assert(cc.curseWavesLeft === 1 && cc.banner.text.indexOf('诅咒 +30%') >= 0,
+    'first cursed wave has +30% banner and decrements curse');
+const plainWave1 = Math.min(C.progression.waveTargetCap,
+    Math.max(4, Math.round((4 + 1 * C.progression.waveTargetGrowth) * cc.map.waveMult)));
+assert(cursedTarget === Math.min(C.progression.waveTargetCap, Math.round(plainWave1 * 1.3)),
+    'cursed wave target is 1.3x normal');
+cc.wave = 2; cc.startWave();
+assert(cc.curseWavesLeft === 0, 'curse lasts exactly 2 waves');
+cc.wave = 3; cc.startWave();
+const plainWave3 = Math.min(C.progression.waveTargetCap,
+    Math.max(4, Math.round((4 + 3 * C.progression.waveTargetGrowth) * cc.map.waveMult)));
+assert(cc.waveTarget === plainWave3, 'wave spawn target returns to normal after curse expires');
+
+const snapA = new SR.Game({ seed: 'snapshot-run', characterId: 'reginald', themeId: 'hall' });
+snapA.runTime = 123.5;
+snapA.stageClock = 77.25;
+snapA.player.level = 4;
+snapA.player.hp = 55;
+snapA.stats.baseDamage = 175;
+snapA.reactionCombo = 3;
+snapA.reactionComboTimer = 1.2;
+snapA.curseWavesLeft = 1;
+snapA.elements.push('fire');
+snapA.pendingChoices.push({ type: 'upgrade', context: 'level' });
+snapA.props.chest = { x: 400, y: 400, radius: 24, opened: false, cursed: true };
+snapA.chestRespawn = 12.5;
+snapA.attackMode = 'melee';
+const savedRng = snapA.rng.getState();
+assert(SR.Game.saveSnapshot(snapA), 'active snapshot saved');
+const seqA = [];
+for (let i = 0; i < 8; ++i) seqA.push(snapA.rng.next());
+const loaded = SR.Game.loadSnapshot();
+assert(SR.Game.isValidSnapshot(loaded) && loaded.version === SR.Game.SNAPSHOT_VERSION,
+    'versioned snapshot loads');
+const snapB = new SR.Game({ seed: loaded.seedText, characterId: loaded.characterId,
+    themeId: loaded.themeId, attackMode: loaded.attackMode });
+assert(snapB.restore(loaded) && snapB.rng.getState() === savedRng, 'restore resets rng state exactly');
+const seqB = [];
+for (let i = 0; i < 8; ++i) seqB.push(snapB.rng.next());
+assert(JSON.stringify(seqA) === JSON.stringify(seqB),
+    'random sequence after resume equals uninterrupted play');
+assert(snapB.player.level === 4 && snapB.player.hp === 55 && snapB.stats.baseDamage === 175 &&
+    Math.abs(snapB.runTime - 123.5) < 1e-6 && Math.abs(snapB.stageClock - 77.25) < 1e-6 &&
+    snapB.reactionCombo === 3 && Math.abs(snapB.reactionComboTimer - 1.2) < 1e-6 &&
+    snapB.curseWavesLeft === 1 && snapB.elements[0] === 'fire' &&
+    snapB.pendingChoices.length === 1 && !!snapB.props.chest && snapB.props.chest.cursed &&
+    snapB.chestRespawn === 12.5 && snapB.attackMode === 'melee' && !snapB.paused,
+    'HUD-relevant state, chest timer, combo timer and pending choices restored');
+store[SR.Game.SNAPSHOT_KEY] = '{corrupted';
+assert(SR.Game.loadSnapshot() === null, 'corrupted snapshot safely ignored');
+SR.Game.saveSnapshot(snapA);
+snapA.finishRun(false);
+assert(SR.Game.loadSnapshot() === null, 'death immediately clears snapshot');
+SR.Game.saveSnapshot(snapB);
+snapB.finishRun(true);
+assert(SR.Game.loadSnapshot() === null, 'victory immediately clears snapshot');
+
+assert(/id="continueBtn"/.test(htmlSrc) && /id="saveExitBtn"/.test(htmlSrc) &&
+    /id="comboHud"/.test(htmlSrc) && /id="bossTelegraph"/.test(htmlSrc) &&
+    /id="curseHud"/.test(htmlSrc), 'menu continue, save-exit, combo, telegraph and curse DOM present');
+assert(/refreshContinueBtn/.test(uiSrc) && /continueSnapshot/.test(uiSrc) &&
+    /Game\.saveSnapshot/.test(uiSrc) && /bossTelegraphFill/.test(uiSrc) &&
+    /comboFill/.test(uiSrc) && /最高反应连击/.test(uiSrc),
+    'snapshot, telegraph bar, combo bar and max-combo result wired in UI');
+assert(/reactionFlash/.test(rendererSrc) && /drawBossTelegraph/.test(rendererSrc) &&
+    /cursed/.test(spritesSrc), 'edge flash, telegraph outline and cursed chest visuals rendered');
+
+console.log('SMOKE OK: damage / lifesteal / regen / magnet / cards / attack-interval / hp-growth / luck / characters / auto-attack / manual-melee / chase / scaling / spawn-pressure / pacing / floating-choice / milestones / quest / bonuses / chest-respawn / zones / zone-damage / keyboard / timed-stages / boss-excluded-clock / 10-boss-roster / 8-patterns / signature-builds / astral-meteors / element-three-choice / mobile-joystick / mobile-fullscreen / maps / reset / sprites / reaction-combo / boss-telegraph / dash-phasing / cursed-chest / pause-snapshot');

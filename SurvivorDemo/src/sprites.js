@@ -675,13 +675,44 @@ window.SR = window.SR || {};
         ctx.save();
         ctx.translate(prop.x, prop.y);
         if (kind === 'chest') {
+            const cursed = !!prop.cursed;
+            if (cursed) {
+                // 紫雾脉冲 + 紫红描边，与普通宝箱一眼区分
+                const mist = 1 + Math.sin(t * 4.2) * 0.14;
+                ctx.save();
+                ctx.globalAlpha = 0.18 + Math.sin(t * 4.2) * 0.08;
+                ctx.fillStyle = '#c44cff';
+                ctx.shadowColor = '#d46bff'; ctx.shadowBlur = 22;
+                ctx.beginPath(); ctx.ellipse(0, 2, 38 * mist, 26 * mist, 0, 0, Math.PI * 2); ctx.fill();
+                ctx.restore();
+                ctx.save();
+                ctx.strokeStyle = '#d46bff'; ctx.lineWidth = 2.4;
+                ctx.setLineDash([6, 6]); ctx.lineDashOffset = -t * 26;
+                ctx.beginPath(); ctx.ellipse(0, 2, 34 * mist, 22 * mist, 0, 0, Math.PI * 2); ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.restore();
+            }
             groundShadow(ctx, 22, 7, 18);
-            rr(ctx, -20, -8, 40, 24, 5); fillStroke(ctx, prop.opened ? '#8c7ba8' : '#c98a4b', 2);
+            rr(ctx, -20, -8, 40, 24, 5);
+            if (cursed) { ctx.fillStyle = '#5c2b78'; ctx.fill(); ctx.strokeStyle = '#ff5d9e'; ctx.lineWidth = 2.6; ctx.stroke(); }
+            else fillStroke(ctx, prop.opened ? '#8c7ba8' : '#c98a4b', 2);
             ctx.beginPath();
             ctx.moveTo(-20, -8); ctx.quadraticCurveTo(0, -24, 20, -8);
-            ctx.closePath(); fillStroke(ctx, prop.opened ? '#9c8ab8' : '#e8ad64', 2);
-            ctx.fillStyle = '#ffd54f';
-            rr(ctx, -4, -4, 8, 10, 2); fillStroke(ctx, '#ffd54f', 1.4);
+            ctx.closePath();
+            if (cursed) { ctx.fillStyle = '#7d3aa3'; ctx.fill(); ctx.strokeStyle = '#ff5d9e'; ctx.lineWidth = 2.6; ctx.stroke(); }
+            else fillStroke(ctx, prop.opened ? '#9c8ab8' : '#e8ad64', 2);
+            ctx.fillStyle = cursed ? '#e879ff' : '#ffd54f';
+            rr(ctx, -4, -4, 8, 10, 2);
+            if (cursed) { ctx.fillStyle = '#e879ff'; ctx.fill(); ctx.strokeStyle = '#ff5d9e'; ctx.lineWidth = 1.4; ctx.stroke(); }
+            else fillStroke(ctx, '#ffd54f', 1.4);
+            if (cursed) {
+                ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.lineWidth = 3; ctx.strokeStyle = '#2b2049';
+                const label = '诅咒宝箱（遗物 + / 怪潮 +30% ×' + SR.CONFIG.bonuses.curseWaveCount + '）';
+                ctx.strokeText(label, 0, -32);
+                ctx.fillStyle = '#f0b3ff'; ctx.fillText(label, 0, -32);
+            }
         } else if (kind === 'scroll') {
             const bob = Math.sin(t * 4) * 3;
             ctx.translate(0, bob);

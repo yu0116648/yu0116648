@@ -4,6 +4,9 @@ window.SR = window.SR || {};
     'use strict';
 
     const C = SR.CONFIG;
+    const SNAPSHOT_KEY = 'sr_starlight_corridor_snapshot';
+    const SNAPSHOT_VERSION = 1;
+    const SNAPSHOT_SKIP = { rng: 1, onChange: 1, character: 1, theme: 1, map: 1, input: 1 };
     const clamp = function (v, lo, hi) { return Math.max(lo, Math.min(hi, v)); };
     const dist = function (a, b) { return Math.hypot(a.x - b.x, a.y - b.y); };
 
@@ -42,8 +45,8 @@ window.SR = window.SR || {};
             this.spellLevel = 1;
             this.attackTimer = 0;
             this.swingCount = 0;
-            this.elements = [];             // 5 级 / 15 级各选一次，共两次
-            this.fusions = [];              // 7 级 / 14 级各融合一次，最多两次
+            this.elements = [];             // 3 级 / 10 级各选一次，共两次
+            this.fusions = [];              // 6 级 / 12 级各融合一次，最多两次
             this.contract = false;
             this.relics = [];
             this.scrolls = [];
@@ -84,6 +87,11 @@ window.SR = window.SR || {};
             this.waveSpawned = 0;
             this.waveTarget = 0;
             this.chestRespawn = 0;
+            this.curseWavesLeft = 0;        // 诅咒宝箱剩余影响波数
+            this.curseWaveMult = 1;         // 诅咒期间刷怪目标数倍率
+            this.reactionCombo = 0;         // 元素反应连击数
+            this.reactionComboTimer = 0;    // 连击倒计时（3.5 秒无新反应归零）
+            this.reactionFlash = 0;         // 连击屏幕边缘高光剩余时长
             this.zoneDamageTimer = 0;
             this.inBossZone = false;
             this.roomTime = 0;
@@ -110,6 +118,7 @@ window.SR = window.SR || {};
                 kills: 0, damageDealt: 0, damageTaken: 0, questsCompleted: 0,
                 reactions: {}, conflicts: 0, sources: {}, recentTaken: [],
                 bossType: '', bossPhase: 0, shieldBroken: false, enraged: false, causeOfDeath: '',
+                maxReactionCombo: 0,
             };
 
             this.roomType = this.roomKindFor();
@@ -191,7 +200,15 @@ window.SR = window.SR || {};
             const w = C.canvas.roomWidth;
             const h = C.canvas.roomHeight;
             const spot = this.findFreeSpot(t + 100, w - t - 100, t + 100, h - t - 100, 28);
-            if (spot) this.props.chest = { x: spot.x, y: spot.y, radius: 24, opened: false, label: '遗物宝箱' };
+            if (!spot) return;
+            // 沿用同一 mulberry32 流判定 25% 诅咒概率；回退指针保证既有首领 / 任务 / 卡牌 / 地图抽取不变
+            const saved = this.rng.getState();
+            const cursed = this.rng.chance(C.bonuses.cursedChestChance);
+            this.rng.setState(saved);
+            this.props.chest = {
+                x: spot.x, y: spot.y, radius: 24, opened: false,
+                cursed: cursed, label: cursed ? '诅咒宝箱' : '遗物宝箱',
+            };
         }
 
         updateProps(dt) {
@@ -215,10 +232,13 @@ window.SR = window.SR || {};
             this.waveTimer = 0;
             this.waveSpawned = 0;
             this.spawnAccumulator = 0;
+            const curseMult = this.curseWavesLeft > 0 ? this.curseWaveMult : 1;
             this.waveTarget = Math.min(C.progression.waveTargetCap,
                 Math.max(4, Math.round((4 + this.wave * C.progression.waveTargetGrowth) *
-                    this.map.waveMult * (1 + this.endlessCycle * 0.2))));
-            this.setBanner('第 ' + this.wave + ' 波怪潮 · 下一首领 ' +
+                    this.map.waveMult * (1 + this.endlessCycle * 0.2) * curseMult)));
+            if (this.curseWavesLeft > 0) this.curseWavesLeft--;
+            this.setBanner('第 ' + this.wave + ' 波怪潮' +
+                (curseMult > 1 ? ' · 诅咒 +30%' : '') + ' · 下一首领 ' +
                 this.bossCountdownText(), 1.4);
         }
 
@@ -435,7 +455,7 @@ window.SR = window.SR || {};
                 maxShield: Math.round((t.shield || 0) * hpMult),
                 phase: 1, enraged: false, attackTimer: 1.4,
                 spiralAngle: 0, chargeTimer: 0, chargeVx: 0, chargeVy: 0,
-                beamTimer: 0, beamAngle: 0, lastPattern: null, pattern: null,
+                beamTimer: 0, beamAngle: 0, lastPattern: null, pattern: null, telegraph: null,
                 brokenTimer: 0, drDownTimer: 0, facing: Math.PI / 2,
                 status: this.makeStatus(), hitFlash: 0,
             };
@@ -499,10 +519,20 @@ window.SR = window.SR || {};
 
             const rate = (b.enraged ? C.boss.enrageAttackSpeedMult : 1) * (b.phase === 2 ? 1.2 : 1);
             b.attackRate = rate;
-            b.attackTimer -= dt * rate;
-            if (b.attackTimer <= 0) {
-                b.attackTimer = t.attackInterval * (b.phase === 2 ? 0.92 : 1);
-                this.bossAttack(b);
+            // 预警阶段只显示地面轮廓，不释放该招式、不造成该招式伤害
+            if (b.telegraph) {
+                b.telegraph.timer -= dt;
+                if (b.telegraph.timer <= 0) {
+                    const pending = b.telegraph;
+                    b.telegraph = null;
+                    this.bossAttackPattern(b, pending.pattern, pending.angle);
+                }
+            } else {
+                b.attackTimer -= dt * rate;
+                if (b.attackTimer <= 0) {
+                    b.attackTimer = t.attackInterval * (b.phase === 2 ? 0.92 : 1);
+                    this.bossAttack(b);
+                }
             }
             this.updateBossZone(dt);
         }
@@ -531,13 +561,20 @@ window.SR = window.SR || {};
             const pattern = this.rng.pick(choices);
             b.lastPattern = pattern;
             b.pattern = pattern;
-            this.bossAttackPattern(b, pattern);
+            // 统一预警：方向在预警开始时锁定，玩家可提前观察并走位
+            b.telegraph = {
+                pattern: pattern,
+                timer: C.boss.telegraphTime,
+                max: C.boss.telegraphTime,
+                angle: Math.atan2(this.player.y - b.y, this.player.x - b.x),
+            };
         }
 
-        bossAttackPattern(b, pattern) {
+        bossAttackPattern(b, pattern, telegraphAngle) {
             const t = b.template;
             const dmg = Math.round(8 * (b.damageScale || 1));
-            const base = Math.atan2(this.player.y - b.y, this.player.x - b.x);
+            const base = telegraphAngle === undefined
+                ? Math.atan2(this.player.y - b.y, this.player.x - b.x) : telegraphAngle;
             if (pattern === 'ring') {
                 const n = b.phase === 2 ? 16 : 12;
                 for (let i = 0; i < n; ++i) {
@@ -1195,6 +1232,7 @@ window.SR = window.SR || {};
 
         updateEnemies(dt) {
             const p = this.player;
+            const phasing = p.invuln > 0 || p.dashTimer > 0; // 无敌帧 / 闪避期可穿怪不穿墙
             const em = C.enemies.elite;
             const auraElites = this.enemies.filter(function (e) {
                 return e.hp > 0 && e.isElite && e.affix === '光环';
@@ -1261,8 +1299,16 @@ window.SR = window.SR || {};
                 this.collideObstacles(e, e.radius);
                 e.facing = Math.atan2(this.player.y - e.y, this.player.x - e.x); // 始终正对玩家
 
-                // 接触伤害
-                if (dist(e, p) <= e.radius + p.radius + 2) {
+                // 非无敌期存在轻微接触推挤与接触伤害；闪避 / 无敌帧跳过两者，可穿透怪群
+                const ep = dist(e, p);
+                if (!phasing && ep < e.radius + p.radius) {
+                    const push = e.radius + p.radius - ep;
+                    const pa = Math.atan2(p.y - e.y, p.x - e.x);
+                    p.x += Math.cos(pa) * push;
+                    p.y += Math.sin(pa) * push;
+                    this.collideObstacles(p, p.radius);
+                }
+                if (!phasing && ep <= e.radius + p.radius + 2) {
                     this.applyDamageToPlayer(Math.max(1, Math.round(e.damage * C.player.contactDamageMult)), def.name);
                 }
                 // 远程怪射击（比例已大幅降低）
@@ -1371,8 +1417,18 @@ window.SR = window.SR || {};
                 this.statsRuntime.conflicts++;
                 enemy.status.fire = 0;
                 enemy.status.ice = 0;
-                return;
+                return; // 冲突不计入连击
             }
+            this.reactionCombo++;
+            this.reactionComboTimer = C.elements.comboWindow;
+            this.reactionFlash = C.elements.comboFlash;
+            this.statsRuntime.maxReactionCombo = Math.max(
+                this.statsRuntime.maxReactionCombo || 0, this.reactionCombo);
+            this.addFloat(enemy.x, enemy.y - enemy.radius - 26,
+                '反应 ×' + this.reactionCombo + ' · ' + SR.REACTIONS[key].name,
+                C.elements.colors[b] || C.elements.colors[a] || '#ffd54f');
+            const pitch = Math.min(1.5, 1 + this.reactionCombo * 0.06);
+            SR.SFX && SR.SFX.reaction && SR.SFX.reaction(pitch);
             if (key === 'overload' || key === 'shock_spread') {
                 this.fx.push({ type: 'ring', x: enemy.x, y: enemy.y, r: 95,
                     color: C.elements.colors.lightning, life: 0.35, maxLife: 0.35 });
@@ -1597,7 +1653,12 @@ window.SR = window.SR || {};
         }
 
         openRelic(chest) {
-            const relic = this.rng.pick(C.bonuses.relics);
+            const cursed = !!chest.cursed;
+            const pool = cursed
+                ? C.bonuses.relics.filter(function (r) {
+                    return C.bonuses.cursedRelicPool.indexOf(r.id) >= 0;
+                }) : C.bonuses.relics;
+            const relic = this.rng.pick(pool.length ? pool : C.bonuses.relics);
             this.relics.push(relic);
             if (relic.hpAdd) {
                 this.player.maxHp += relic.hpAdd;
@@ -1613,7 +1674,16 @@ window.SR = window.SR || {};
                     this.stats.attackIntervalMult = Math.max(C.stats.attackIntervalMultMin, this.stats.attackIntervalMult);
                 }
             }
-            this.setBanner('遗物获得：' + relic.icon + ' ' + relic.name + '（' + relic.desc + '）', 2.4);
+            if (cursed) {
+                this.curseWavesLeft = C.bonuses.curseWaveCount;
+                this.curseWaveMult = C.bonuses.curseWaveMult;
+                this.setBanner('诅咒宝箱：' + relic.icon + ' ' + relic.name + '（' + relic.desc +
+                    '）· 接下来 ' + this.curseWavesLeft + ' 波怪潮 +30%', 2.8);
+                this.addFloat(chest.x, chest.y - 32,
+                    '诅咒代价：怪潮 +30% ×' + this.curseWavesLeft + ' · 遗物 +', '#d46bff');
+            } else {
+                this.setBanner('遗物获得：' + relic.icon + ' ' + relic.name + '（' + relic.desc + '）', 2.4);
+            }
             SR.SFX && SR.SFX.levelup && SR.SFX.levelup();
         }
 
@@ -1777,6 +1847,10 @@ window.SR = window.SR || {};
             if (this.paused || this.phase !== 'playing') return;
             this.runTime += dt;
             this.roomTime += dt;
+            if (this.reactionCombo > 0) {
+                this.reactionComboTimer = Math.max(0, this.reactionComboTimer - dt);
+                if (this.reactionComboTimer <= 0) this.reactionCombo = 0;
+            }
             // 首领出现到被击杀的时间不计入下一个首领的出现倒计时
             if (this.boss) this.bossTime += dt;
             else this.stageClock += dt;
@@ -1799,6 +1873,7 @@ window.SR = window.SR || {};
 
         updateEffects(dt) {
             this.sfxCritCd = Math.max(0, (this.sfxCritCd || 0) - dt);
+            this.reactionFlash = Math.max(0, (this.reactionFlash || 0) - dt);
             for (const f of this.floats) {
                 f.life -= dt;
                 f.y -= 28 * dt;
@@ -1823,6 +1898,7 @@ window.SR = window.SR || {};
             if (this.phase === 'result') return;
             this.phase = 'result';
             if (won) this.statsRuntime.causeOfDeath = '主动结算通关';
+            SR.Game.clearSnapshot(); // 死亡或通关后立即清除局内快照，禁止复活 / 跨局继承
             this.emit();
         }
 
@@ -1867,6 +1943,7 @@ window.SR = window.SR || {};
                 questsCompleted: r.questsCompleted,
                 reactions: r.reactions,
                 conflicts: r.conflicts,
+                maxReactionCombo: r.maxReactionCombo || 0,
                 bossType: r.bossType || '未抵达',
                 bossPhase: r.bossPhase,
                 clearedBosses: this.clearedBosses,
@@ -1887,9 +1964,84 @@ window.SR = window.SR || {};
                 cards: this.cards.slice(),
             };
         }
+
+        /* ---------- 局内暂停快照（仅主动保存当前局，死亡 / 通关立即清除） ---------- */
+
+        snapshot() {
+            const data = {
+                version: SNAPSHOT_VERSION,
+                savedAt: Date.now(),
+                characterId: this.character.id,
+                themeId: this.map.id,
+                attackMode: this.attackMode,
+                rngState: this.rng.getState(),
+            };
+            for (const key of Object.keys(this)) {
+                if (SNAPSHOT_SKIP[key]) continue;
+                data[key] = this[key];
+            }
+            return JSON.parse(JSON.stringify(data));
+        }
+
+        restore(data) {
+            if (!SR.Game.isValidSnapshot(data)) return false;
+            const ch = C.characters.find(function (c) { return c.id === data.characterId; }) || C.characters[0];
+            const mapId = C.dungeon.themes[data.themeId] ? data.themeId : C.dungeon.mapOrder[0];
+            this.character = ch;
+            this.theme = C.dungeon.themes[mapId];
+            this.map = this.theme;
+            this.attackMode = data.attackMode || this.character.attackType;
+            this.rng = SR.createRng(SR.hashSeed(data.seedText + '|' + ch.id + '|' + mapId));
+            this.rng.setState(data.rngState);
+            this.input = {
+                up: false, down: false, left: false, right: false,
+                dash: false, pointerDown: false, aim: null, stickX: 0, stickY: 0,
+            };
+            for (const key of Object.keys(this)) {
+                if (SNAPSHOT_SKIP[key] || key === 'version' || key === 'savedAt' ||
+                    key === 'characterId' || key === 'themeId' || key === 'attackMode' ||
+                    key === 'rngState') continue;
+                if (Object.prototype.hasOwnProperty.call(data, key)) {
+                    this[key] = JSON.parse(JSON.stringify(data[key]));
+                }
+            }
+            this.paused = false;
+            this.emit();
+            return true;
+        }
     }
 
     function eIsHardShell(affix) { return affix === '硬壳'; }
+
+    Game.SNAPSHOT_KEY = SNAPSHOT_KEY;
+    Game.SNAPSHOT_VERSION = SNAPSHOT_VERSION;
+    Game.isValidSnapshot = function (data) {
+        return !!(data && data.version === SNAPSHOT_VERSION &&
+            typeof data.seedText === 'string' && typeof data.rngState === 'number' &&
+            data.player && data.stats && data.statsRuntime);
+    };
+    Game.loadSnapshot = function () {
+        try {
+            if (typeof localStorage === 'undefined') return null;
+            const raw = localStorage.getItem(SNAPSHOT_KEY);
+            if (!raw) return null;
+            const data = JSON.parse(raw);
+            return Game.isValidSnapshot(data) ? data : null;
+        } catch (_) { return null; }
+    };
+    Game.saveSnapshot = function (game) {
+        if (!game || game.phase === 'result') return false;
+        try {
+            if (typeof localStorage === 'undefined') return false;
+            localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(game.snapshot()));
+            return true;
+        } catch (_) { return false; }
+    };
+    Game.clearSnapshot = function () {
+        try {
+            if (typeof localStorage !== 'undefined') localStorage.removeItem(SNAPSHOT_KEY);
+        } catch (_) {}
+    };
 
     SR.Game = Game;
 })(window.SR);

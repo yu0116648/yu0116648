@@ -233,7 +233,11 @@ window.SR = window.SR || {};
             const ac = ensure();
             if (ac) noise(ac.currentTime, 0.09, 0.025, 1800);
         },
-        reaction: function () { tone(780, 0.18, 'square', 0.045, 1180); },
+        reaction: function (pitch) {
+            const p = Math.min(1.5, Math.max(1, pitch || 1));
+            tone(780 * p, 0.18, 'square', 0.045, 1180 * p);
+            tone(1040 * p, 0.12, 'sine', 0.025, 1480 * p, 0.03);
+        },
         portal: function () { tone(330, 0.28, 'sine', 0.07, 880); },
         bossSpawn: function () {
             const ac = ensure();

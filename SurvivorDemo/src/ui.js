@@ -34,6 +34,7 @@ window.SR = window.SR || {};
             this.panelOpen = !this.mobileUI;
             this.buildMenu();
             this.bindMenu();
+            this.refreshContinueBtn();
             this.bindGameControls();
             this.bindTouchControls();
             this.showScreen('menu');
@@ -256,7 +257,37 @@ window.SR = window.SR || {};
             });
         }
 
+        refreshContinueBtn() {
+            const snap = SR.Game && SR.Game.loadSnapshot ? SR.Game.loadSnapshot() : null;
+            $('continueBtn').classList.toggle('hidden', !snap);
+            $('startBtn').innerHTML = snap ? '开始新游戏 <span>→</span>' : '开始冒险 <span>→</span>';
+        }
+
+        continueSnapshot() {
+            const data = SR.Game && SR.Game.loadSnapshot ? SR.Game.loadSnapshot() : null;
+            if (!data) { this.refreshContinueBtn(); return; }
+            const g = new SR.Game({
+                seed: data.seedText, characterId: data.characterId,
+                themeId: data.themeId, attackMode: data.attackMode,
+            }, (game) => this.onGamePhase(game));
+            if (!g.restore(data)) { this.refreshContinueBtn(); return; }
+            this.game = g;
+            this.selectedChar = data.characterId;
+            this.selectedTheme = data.themeId;
+            this.selectedMode = data.attackMode;
+            this.lastPhase = '';
+            this.showScreen('game');
+            SR.SFX && SR.SFX.startMusic && SR.SFX.startMusic(g.boss ? 'boss' : 'battle');
+            $('game').querySelector('.game-layout').classList.toggle('panel-collapsed', !this.panelOpen);
+            $('canvas').focus();
+            this.syncViewport();
+            this.syncPanels();
+            this.syncHUD();
+            g.setBanner('已恢复上次暂停进度', 1.4);
+        }
+
         bindMenu() {
+            $('continueBtn').addEventListener('click', () => this.continueSnapshot());
             $('randomSeedBtn').addEventListener('click', () => {
                 $('seedInput').value = String(Math.floor(Math.random() * 99999999));
             });
@@ -277,6 +308,7 @@ window.SR = window.SR || {};
                 this.game = null;
                 this.showScreen('menu');
                 SR.SFX && SR.SFX.setMusicMode && SR.SFX.setMusicMode('menu');
+                this.refreshContinueBtn();
             });
             $('sameSeedBtn').addEventListener('click', () => {
                 const seed = $('restartSeed').value.trim() || (this.game ? this.game.seedText : '20261226');
@@ -290,6 +322,7 @@ window.SR = window.SR || {};
         }
 
         startGame(seed, characterId, themeId, mode) {
+            SR.Game && SR.Game.clearSnapshot && SR.Game.clearSnapshot();
             this.selectedChar = characterId;
             this.selectedTheme = themeId;
             this.selectedMode = mode || C.characters.find(function (c) { return c.id === characterId; }).attackType;
@@ -507,6 +540,17 @@ window.SR = window.SR || {};
                 if (!this.game) return;
                 this.game.paused = false;
                 this.syncPanels();
+            });
+            $('saveExitBtn').addEventListener('click', () => {
+                if (!this.game) return;
+                if (SR.Game.saveSnapshot(this.game)) {
+                    this.game = null;
+                    this.showScreen('menu');
+                    SR.SFX && SR.SFX.setMusicMode && SR.SFX.setMusicMode('menu');
+                    this.refreshContinueBtn();
+                } else {
+                    this.game.setBanner('保存失败：浏览器不允许本地存储', 1.8);
+                }
             });
             $('abandonBtn').addEventListener('click', () => {
                 if (!this.game) return;
@@ -741,6 +785,7 @@ window.SR = window.SR || {};
                 ['最近 5 秒最高承伤源', r.topRecentSource, 'bad'],
                 ['任务完成', r.questsCompleted, 'good'],
                 ['元素反应 / 冲突', (Object.values(r.reactions).reduce(function (a, b) { return a + b; }, 0)) + ' / ' + r.conflicts, ''],
+                ['最高反应连击', r.maxReactionCombo, r.maxReactionCombo >= 3 ? 'good' : ''],
                 ['击败首领 / 登场', r.clearedBosses + ' / ' + r.usedBosses, ''],
                 ['最近首领', r.bossType || '未抵达', ''],
                 ['单法术契约', r.contract ? '已解锁' : '未解锁', r.contract ? 'good' : ''],
@@ -891,10 +936,41 @@ window.SR = window.SR || {};
                 const patternNames = { ring: '环形弹幕', spiral: '螺旋弹幕', homing: '追踪弹',
                     charge: '蓄力冲撞', summon: '召唤援军', shockwave: '扩散震波',
                     beam: '扫射射线', shield: '护盾加固' };
-                $('bossMechanic').textContent = t.mechanic +
-                    (b.pattern ? ' ｜ 当前招式：' + (patternNames[b.pattern] || b.pattern) : '') +
-                    ' ｜ 首领战计时暂停';
-            } else bossHud.classList.add('hidden');
+                const telegraphEl = $('bossTelegraph');
+                if (b.telegraph) {
+                    const name = patternNames[b.telegraph.pattern] || b.telegraph.pattern;
+                    telegraphEl.classList.remove('hidden');
+                    $('bossTelegraphName').textContent = '⚠ 预警：' + name + ' · ' +
+                        Math.max(0, b.telegraph.timer).toFixed(2) + 's';
+                    $('bossTelegraphFill').style.width =
+                        clamp((1 - b.telegraph.timer / b.telegraph.max) * 100, 0, 100) + '%';
+                    $('bossMechanic').textContent = t.mechanic +
+                        ' ｜ 招式预警：' + name + '（预警期无伤）';
+                } else {
+                    telegraphEl.classList.add('hidden');
+                    $('bossMechanic').textContent = t.mechanic +
+                        (b.pattern ? ' ｜ 当前招式：' + (patternNames[b.pattern] || b.pattern) : '') +
+                        ' ｜ 首领战计时暂停';
+                }
+            } else {
+                bossHud.classList.add('hidden');
+                $('bossTelegraph').classList.add('hidden');
+            }
+
+            const comboHud = $('comboHud');
+            if (g.reactionCombo > 0 && g.reactionComboTimer > 0) {
+                comboHud.classList.remove('hidden');
+                $('comboCount').textContent = '×' + g.reactionCombo;
+                $('comboFill').style.width =
+                    clamp(g.reactionComboTimer / C.elements.comboWindow * 100, 0, 100) + '%';
+            } else comboHud.classList.add('hidden');
+
+            const curseHud = $('curseHud');
+            if (g.curseWavesLeft > 0) {
+                curseHud.classList.remove('hidden');
+                curseHud.textContent = '诅咒：接下来 ' + g.curseWavesLeft + ' 波怪潮 +' +
+                    Math.round((g.curseWaveMult - 1) * 100) + '%';
+            } else curseHud.classList.add('hidden');
 
             const banner = $('banner');
             if (g.banner) { banner.textContent = g.banner.text; banner.classList.remove('hidden'); }
@@ -920,6 +996,8 @@ window.SR = window.SR || {};
                 : (g.pendingChoices.length ? '待领 ' + g.pendingChoices.length + ' 项选择 · ' : '') +
                   '敌人 ' + g.enemies.length + '/' + C.spawn.maxOnScreen +
                   (g.stats.magnet > 0 ? ' · 🧲 磁铁 ' + Math.ceil(g.stats.magnet) + 's' : '') +
+                  (g.reactionCombo > 0 ? ' · 元素连击 ×' + g.reactionCombo : '') +
+                  (g.curseWavesLeft > 0 ? ' · 诅咒 ' + g.curseWavesLeft + ' 波' : '') +
                   (g.surge ? ' · 怪潮 ' + Math.ceil(g.surge.left) + 's' : '');
 
             this.syncStatPanel(g);

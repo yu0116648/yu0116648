@@ -72,6 +72,7 @@ window.SR = window.SR || {};
             this.drawRoom(ctx, game);
             this.drawAmbient(ctx, game);
             this.drawZone(ctx, game);
+            this.drawBossTelegraph(ctx, game);
             this.drawHazards(ctx, game);
             this.drawObstacles(ctx, game);
             this.drawPortals(ctx, game);
@@ -275,6 +276,67 @@ window.SR = window.SR || {};
                 ctx.fillStyle = '#e53950';
                 ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
                 ctx.fillText('⚠ 领域灼烧 · 角色承伤中', 0, -z.r - 34);
+            }
+            ctx.restore();
+        }
+
+        /* Boss 招式地面预警：0.65 秒红色半透明轮廓 + 虚线 + 渐强内圈填充 */
+        drawBossTelegraph(ctx, game) {
+            const b = game.boss;
+            if (!b || !b.telegraph) return;
+            const tg = b.telegraph;
+            const prog = clamp(1 - tg.timer / tg.max, 0, 1);
+            const alpha = 0.10 + prog * 0.24;
+            const angle = tg.angle || 0;
+            ctx.save();
+            ctx.translate(b.x, b.y);
+            ctx.fillStyle = 'rgba(255, 60, 92, ' + alpha + ')';
+            ctx.strokeStyle = 'rgba(255, 70, 100, ' + (0.55 + prog * 0.4) + ')';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([12, 8]);
+            ctx.lineDashOffset = -this.time * 34;
+
+            if (tg.pattern === 'ring') {
+                const r = b.radius + 36 + prog * 210;
+                ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.lineWidth = 1.6;
+                ctx.beginPath(); ctx.arc(0, 0, b.radius + 36, 0, Math.PI * 2); ctx.stroke();
+            } else if (tg.pattern === 'spiral') {
+                ctx.rotate(this.time * 0.9);
+                for (let i = 0; i < 6; ++i) {
+                    const a = (i / 6) * Math.PI * 2;
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.arc(0, 0, 170 + prog * 35, a, a + Math.PI / 5);
+                    ctx.closePath();
+                    ctx.fill(); ctx.stroke();
+                }
+            } else if (tg.pattern === 'beam') {
+                ctx.rotate(angle);
+                const halfW = 26 + 14;
+                ctx.fillRect(0, -halfW, 900, halfW * 2);
+                ctx.strokeRect(0, -halfW, 900, halfW * 2);
+                ctx.setLineDash([]);
+                ctx.strokeStyle = 'rgba(255, 220, 220, ' + (0.5 + prog * 0.4) + ')';
+                ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(900, 0); ctx.stroke();
+            } else if (tg.pattern === 'shockwave') {
+                const r = b.radius + prog * 280;
+                ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.lineWidth = 1.8;
+                ctx.beginPath(); ctx.arc(0, 0, b.radius + 280, 0, Math.PI * 2); ctx.stroke();
+            } else if (tg.pattern === 'charge') {
+                ctx.rotate(angle);
+                ctx.fillRect(0, -b.radius, 260, b.radius * 2);
+                ctx.strokeRect(0, -b.radius, 260, b.radius * 2);
+                ctx.setLineDash([]);
+                ctx.beginPath();
+                ctx.moveTo(230, -b.radius * 0.7); ctx.lineTo(270, 0);
+                ctx.lineTo(230, b.radius * 0.7); ctx.stroke();
+            } else {
+                const r = b.radius + 30 + prog * 24;
+                ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
             }
             ctx.restore();
         }
@@ -702,6 +764,17 @@ window.SR = window.SR || {};
                 const grad = ctx.createRadialGradient(w / 2, h / 2, w * 0.3, w / 2, h / 2, w * 0.75);
                 grad.addColorStop(0, 'rgba(255,60,90,0)');
                 grad.addColorStop(1, hurt ? 'rgba(255, 60, 90, 0.3)' : 'rgba(255, 60, 90, 0.12)');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, w, h);
+            }
+            // 元素反应连击：0.25 秒衰减的屏幕边缘金色高光
+            const flash = game.reactionFlash || 0;
+            if (flash > 0) {
+                const k = clamp(flash / C.elements.comboFlash, 0, 1);
+                const grad = ctx.createRadialGradient(w / 2, h / 2, w * 0.22, w / 2, h / 2, w * 0.72);
+                grad.addColorStop(0, 'rgba(255, 220, 130, 0)');
+                grad.addColorStop(0.65, 'rgba(255, 210, 110, ' + (0.10 * k).toFixed(3) + ')');
+                grad.addColorStop(1, 'rgba(255, 196, 92, ' + (0.42 * k).toFixed(3) + ')');
                 ctx.fillStyle = grad;
                 ctx.fillRect(0, 0, w, h);
             }

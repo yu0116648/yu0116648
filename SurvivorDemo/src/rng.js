@@ -29,6 +29,10 @@ window.SR = window.SR || {};
             range: function (min, max) { return min + next() * (max - min); },
             chance: function (p) { return next() < p; },
             pick: function (arr) { return arr[Math.floor(next() * arr.length)]; },
+            getState: function () { return a; },
+            setState: function (s) {
+                a = (Number(s) >>> 0) || 0x9e3779b9;
+            },
             shuffle: function (arr) {
                 const out = arr.slice();
                 for (let i = out.length - 1; i > 0; --i) {

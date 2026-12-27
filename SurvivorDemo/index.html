@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>星辉回廊 · 二次元卡牌 Roguelike Demo</title>
-    <link rel="stylesheet" href="styles.css?v=43">
+    <link rel="stylesheet" href="styles.css?v=44">
 </head>
 <body>
 <div id="app">
@@ -50,7 +50,10 @@
                     <span class="pill">3 / 10 级元素三选 · 6 / 12 级融合</span>
                     <span class="pill">无局外成长 · 无读档</span>
                 </div>
-                <button id="startBtn" class="btn primary big">开始冒险 <span>→</span></button>
+                <div class="menu-actions">
+                    <button id="continueBtn" class="btn ghost big hidden">继续上次进度</button>
+                    <button id="startBtn" class="btn primary big">开始新游戏 <span>→</span></button>
+                </div>
             </footer>
         </div>
     </section>
@@ -132,7 +135,17 @@
                             <div id="bossShieldWrap" class="bar boss-shield"><div id="bossShieldFill" class="bar-fill"></div><span id="bossShieldText"></span></div>
                         </div>
                         <div id="bossMechanic" class="boss-mechanic"></div>
+                        <div id="bossTelegraph" class="boss-telegraph hidden">
+                            <span id="bossTelegraphName">⚠ 招式预警</span>
+                            <div class="telegraph-track"><div id="bossTelegraphFill" class="telegraph-fill"></div></div>
+                        </div>
                     </div>
+
+                    <div id="comboHud" class="combo-hud hidden">
+                        <div class="combo-head">元素反应 <b id="comboCount">×0</b></div>
+                        <div class="combo-track"><div id="comboFill" class="combo-fill"></div></div>
+                    </div>
+                    <div id="curseHud" class="curse-hud hidden"></div>
 
                     <button id="pendingBtn" class="pending-float hidden" type="button">
                         <span class="pending-icon">✦</span>
@@ -219,6 +232,7 @@
                             </div>
                             <div class="panel-actions">
                                 <button id="resumeBtn" class="btn primary">继续</button>
+                                <button id="saveExitBtn" class="btn ghost">保存并退出</button>
                                 <button id="abandonBtn" class="btn ghost">放弃本局（归零）</button>
                             </div>
                         </div>
@@ -287,19 +301,19 @@
                 </div>
                 <button id="backMenuBtn" class="btn primary">返回菜单</button>
             </div>
-            <p class="disclaimer">死亡后等级、属性卡、元素、融合与局内增益全部清空；本 Demo 不提供读档、复活或任何永久属性。</p>
+            <p class="disclaimer">死亡或通关后立即清除暂停快照；等级、属性卡、元素、融合与局内增益全部清空，本 Demo 不提供读档、复活或任何永久属性。</p>
         </div>
     </section>
 </div>
 
-<script defer src="src/config.js?v=43"></script>
-<script defer src="src/rng.js?v=43"></script>
-<script defer src="src/sprites.js?v=43"></script>
-<script defer src="src/types.js?v=43"></script>
-<script defer src="src/audio.js?v=43"></script>
-<script defer src="src/engine.js?v=43"></script>
-<script defer src="src/renderer.js?v=43"></script>
-<script defer src="src/ui.js?v=43"></script>
-<script defer src="src/main.js?v=43"></script>
+<script defer src="src/config.js?v=44"></script>
+<script defer src="src/rng.js?v=44"></script>
+<script defer src="src/sprites.js?v=44"></script>
+<script defer src="src/types.js?v=44"></script>
+<script defer src="src/audio.js?v=44"></script>
+<script defer src="src/engine.js?v=44"></script>
+<script defer src="src/renderer.js?v=44"></script>
+<script defer src="src/ui.js?v=44"></script>
+<script defer src="src/main.js?v=44"></script>
 </body>
 </html>

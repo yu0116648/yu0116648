@@ -19,7 +19,7 @@ window.SR = window.SR || {};
             pickupRadius: 40,           // 默认仅贴近拾取；全屏吸附由磁铁属性卡提供
             invuln: 0.65,
             contactDamageMult: 0.55,
-            dashCooldown: 6.0,          // 减少闪避频率
+            dashCooldown: 4.0,          // 闪避冷却，配合无敌帧可穿怪走位
             dashDuration: 0.14,
             dashSpeedMult: 2.2,
             attackInterval: 0.72,       // 自动攻击基础间隔（受减少攻击间隔卡影响）
@@ -146,6 +146,8 @@ window.SR = window.SR || {};
             choiceLevels: [3, 10],
             duration: 3.2,
             reactionCD: 0.5,
+            comboWindow: 3.5,           // 3.5 秒无新反应则连击归零
+            comboFlash: 0.25,           // 连击屏幕边缘高光时长
             burnDps: 6,
             chillSlow: 0.3,
             acidDefPerStack: 0.1,
@@ -295,6 +297,10 @@ window.SR = window.SR || {};
         // 局内增益：遗物、卷轴、小游戏
         bonuses: {
             chestRespawn: 32,       // 宝箱拾取后消失，冷却 32 秒重新刷新
+            cursedChestChance: 0.25, // 25% 概率刷新诅咒宝箱
+            curseWaveCount: 2,      // 诅咒持续 2 波怪潮
+            curseWaveMult: 1.3,     // 诅咒期间刷怪目标数 ×1.3
+            cursedRelicPool: ['greed_ring', 'life_crystal', 'sun_emblem', 'hourglass'],
             relics: [
                 { id: 'star_charm', name: '星辉护符', icon: '★', desc: '暴击率 +10%', stat: 'critRate', add: 0.10 },
                 { id: 'wind_boots', name: '疾风短靴', icon: '✧', desc: '移速 +12%', stat: 'moveSpeed', mult: 1.12 },
@@ -320,6 +326,7 @@ window.SR = window.SR || {};
 
         boss: {
             baseHpScale: 0.65,
+            telegraphTime: 0.65,        // Boss 招式统一预警时长（预警期不释放该招式）
             enrageTime: 99,             // 首领狂暴秒数（首领战计时，保持当前实际手感）
             phase2Time: 80,
             phase2HpRatio: 0.5,
